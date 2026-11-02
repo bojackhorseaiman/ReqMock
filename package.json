@@ -1,6 +1,6 @@
 {
   "name": "reqmock",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "description": "API debug client + mock server desktop tool",
   "main": "electron/main.cjs",
   "private": true,
