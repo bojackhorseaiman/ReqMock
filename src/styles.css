@@ -5276,6 +5276,8 @@ body.resizing { user-select: none; cursor: col-resize; }
 
 
 .var-input-wrap > input { width: 100%; }
+/* 输入框与高亮层必须同字体，否则透明文字上的光标与可见文字错位（零优先级，不覆盖 .url-input 等宽字体） */
+:where(.var-input-wrap) > input { font-family: inherit; letter-spacing: inherit; }
 
 
 
