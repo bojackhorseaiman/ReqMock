@@ -3750,6 +3750,10 @@ export default function App() {
 
             onOpenAbout={() => setModal({ type: 'about' })}
 
+            recent={history.slice(0, 6)}
+
+            onOpenRecent={(item) => handleOpenHistoryItem(item, true)}
+
           />
 
         )}

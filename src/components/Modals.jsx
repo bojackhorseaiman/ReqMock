@@ -358,7 +358,10 @@ export function SettingsModal({ settings, onChange, onBackup, onRestore, onCheck
                       className={`seg-btn ${settings.theme === t.value ? 'active' : ''}`}
                       onClick={() => onChange({ theme: t.value })}
                     >
-                      {t.dark ? '☾' : '☀'} {t.label}
+                      <span
+                        className={`theme-mark ${t.dark === null ? 'is-system' : t.dark ? 'is-dark' : 'is-light'}`}
+                        aria-hidden="true"
+                      /> {t.label}
                     </button>
                   ))}
                 </div>

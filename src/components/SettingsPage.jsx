@@ -42,7 +42,10 @@ export default function SettingsPage({ settings, onChange, onBackup, onRestore, 
                       onClick={() => onChange({ theme: t.value })}
                       title={t.dark === null ? '跟随系统：随操作系统明暗自动切换' : t.label}
                     >
-                      {t.dark === null ? '◐' : t.dark ? '☾' : '☀'}
+                      <span
+                        className={`theme-mark ${t.dark === null ? 'is-system' : t.dark ? 'is-dark' : 'is-light'}`}
+                        aria-hidden="true"
+                      />
                       <span>{t.label}</span>
                     </button>
                   ))}

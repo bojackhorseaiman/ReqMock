@@ -20,7 +20,7 @@ const SELECTOR = [
   '.ctx-item', '.ctx-color',
   '.tree-row', '.tree-action', '.item-delete', '.kv-ghost-pad',
   '.list-item', '.panel-collapse', '.history-group-head',
-  '.welcome-link', '.welcome-card', '.env-quick-switch-item',
+  '.welcome-link', '.env-quick-switch-item',
   '.notice-item', '.sp-item-row', '.tool-list-item',
 ].join(',');
 
