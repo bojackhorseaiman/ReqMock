@@ -6,10 +6,18 @@
  */
 import { executeRequest } from './requestPipeline.js';
 
-/** 深度优先收集节点（集合或文件夹）下所有请求，附带路径便于结果展示 */
+/**
+ * 深度优先收集节点（集合或文件夹）下所有请求，附带路径便于结果展示。
+ * 顺序与集合树一致：先子文件夹（递归），再本节点的请求。
+ * 数据结构为 folders / requests；同时兼容早期的 children 结构。
+ * （此前只遍历 children，而集合实际是 folders / requests，导致批量运行始终收集不到请求）
+ */
 export function collectRunnableRequests(node, basePath = []) {
+  if (!node) return [];
   const path = [...basePath, node.name];
   let out = [];
+  for (const f of node.folders || []) out = out.concat(collectRunnableRequests(f, path));
+  for (const r of node.requests || []) out.push({ request: r, path });
   for (const child of node.children || []) {
     if (child.type === 'folder' || child.type === 'collection') {
       out = out.concat(collectRunnableRequests(child, path));
@@ -94,6 +102,7 @@ export function parseCsv(text) {
  *   - ctx: executeRequest 的上下文（collections/varMap/settings/cookieJar/send）
  *   - onProgress: (entry) => void 每个请求完成回调
  *   - shouldStop: () => bool 中止查询
+ *   - onExecuted: (request, result) => void 每个请求执行完的原始结果（可选，如写入发送历史）
  * @returns {Promise<{entries, summary}>}
  */
 export async function runCollection(opts) {
@@ -104,7 +113,8 @@ export async function runCollection(opts) {
     delayMs = 0,
     ctx,
     onProgress,
-    shouldStop
+    shouldStop,
+    onExecuted
   } = opts;
 
   const totalIterations = dataRows.length > 0 ? dataRows.length : Math.max(1, iterations);
@@ -125,6 +135,7 @@ export async function runCollection(opts) {
       let entry;
       try {
         const r = await executeRequest(request, { ...ctx, varMap: iterVarMap });
+        if (onExecuted) { try { onExecuted(request, r); } catch (e) { /* 回调异常不影响运行 */ } }
         iterVarMap = { ...iterVarMap, ...r.envSet };
         r.envUnset.forEach((k) => delete iterVarMap[k]);
         const failedTests = r.tests.filter((t) => !t.passed);
@@ -182,6 +193,24 @@ export async function runCollection(opts) {
     iterations: totalIterations
   };
   return { entries, summary };
+}
+
+/**
+ * 运行结果汇总：状态码分布 + 耗时统计（只统计已完成的条目）。
+ * @returns {{ statuses: Array<[string, number]>, avgMs: number, p95Ms: number, maxMs: number, minMs: number }}
+ */
+export function summarizeEntries(entries) {
+  const list = entries || [];
+  const counts = new Map();
+  for (const e of list) {
+    const k = String(e.status);
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  const statuses = [...counts].sort((a, b) => (a[0] === 'ERR') - (b[0] === 'ERR') || a[0].localeCompare(b[0]));
+  const times = list.map((e) => e.timeMs).filter((t) => typeof t === 'number').sort((a, b) => a - b);
+  const avgMs = times.length ? Math.round(times.reduce((s, t) => s + t, 0) / times.length) : 0;
+  const p95Ms = times.length ? times[Math.min(times.length - 1, Math.floor(0.95 * times.length))] : 0;
+  return { statuses, avgMs, p95Ms, maxMs: times.length ? times[times.length - 1] : 0, minMs: times.length ? times[0] : 0 };
 }
 
 /** 结果导出为 Markdown 报告 */

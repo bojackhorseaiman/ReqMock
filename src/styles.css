@@ -12199,7 +12199,9 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
 .same-ep-cmp { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; padding: 2px 6px; }
 .same-ep-cmp:disabled { color: var(--text-dim); opacity: 0.5; cursor: default; }
 .same-ep-empty { padding: 10px; font-size: 12px; color: var(--text-dim); text-align: center; }
-.same-ep-foot { padding: 6px 10px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-dim); }
+.same-ep-foot { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-dim); }
+.same-ep-foot-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.same-ep-act { flex-shrink: 0; padding: 2px 8px; font-size: 11px; }
 
 /* 历史页签：范围切换 */
 .eh-scope-switch { display: inline-flex; margin-left: 10px; border: 1px solid var(--border); border-radius: var(--radius-s); overflow: hidden; vertical-align: middle; }
@@ -12210,3 +12212,34 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
 /* Diff 对比：两侧来源说明 */
 .diff-tool .diff-labels { display: flex; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--text-dim); }
 .diff-tool .diff-labels span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 同接口批量运行：结果补充行 */
+.runner-target-hint { margin: -2px 0 8px; font-size: 11px; line-height: 1.5; }
+.runner-summary-sub { gap: 8px; padding-top: 0; }
+.runner-summary-sub .status-tag { font-variant-numeric: tabular-nums; }
+.runner-entry-path { max-width: 34%; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+
+/* 同接口批量修改弹窗 */
+.be-ops { display: flex; gap: 4px; margin-bottom: 12px; }
+.be-ops .seg-btn { padding: 4px 12px; }
+.be-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; }
+.be-field { display: flex; align-items: center; gap: 6px; flex: 1 1 220px; min-width: 0; font-size: 12px; color: var(--text-dim); }
+.be-field > span { flex-shrink: 0; }
+.be-field .modal-input { flex: 1; min-width: 0; margin: 0; font-family: var(--font-mono, monospace); font-size: 12px; }
+.be-check { flex-basis: 100%; font-size: 12px; }
+.be-preview-head { font-size: 12px; margin-bottom: 6px; }
+.be-preview { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+.be-preview .empty-hint { padding: 16px; }
+.be-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--border); font-size: 12px; cursor: pointer; }
+.be-row:last-child { border-bottom: 0; }
+.be-row:hover { background: var(--bg-hover); }
+.be-row.disabled { opacity: .55; cursor: default; }
+.be-row-main { display: flex; flex-direction: column; flex: 0 1 40%; min-width: 0; }
+.be-name, .be-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.be-path { font-size: 11px; color: var(--text-dim); }
+.be-change { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; font-family: var(--font-mono, monospace); font-size: 11px; }
+.be-old, .be-new { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; padding: 1px 4px; border-radius: 3px; }
+.be-old { color: var(--text-dim); text-decoration: line-through; flex: 0 1 auto; }
+.be-new { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); flex: 0 1 auto; }
+.be-arrow { flex-shrink: 0; color: var(--text-dim); }
+.be-skip { color: var(--warning, #c90); font-family: inherit; }

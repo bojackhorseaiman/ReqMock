@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo, useCallback } from 'react';
-import { collectRunnableRequests, parseRunnerData, runCollection, exportRunReport } from '../utils/runnerUtil.js';
+import { collectRunnableRequests, parseRunnerData, runCollection, exportRunReport, summarizeEntries } from '../utils/runnerUtil.js';
+import { findSameEndpoint } from '../utils/endpointUtil.js';
 import { findNode } from '../utils/collectionUtil.js';
 import { executeRequest } from '../utils/requestPipeline.js';
 import { JbIcon } from './Icons.jsx';
@@ -7,13 +8,20 @@ import EmptyGuide from './EmptyGuide.jsx';
 
 /**
  * Collection Runner 面板：
- * 左侧 = 运行配置（目标节点请求清单 + 迭代/延迟/数据文件），右侧 = 运行结果与统计
+ * 左侧 = 运行配置（目标请求清单 + 迭代/延迟/数据文件），右侧 = 运行结果与统计
+ * 运行目标二选一：nodeId = 集合 / 文件夹；endpoint = 同接口（method + 路径相同的所有已保存请求，可跨文件夹）
+ * onExecuted(request, result)：每个请求执行完的回调（同接口运行用它写入发送历史，之后可在「同接口」里对比）
  */
 export default function RunnerPanel(props) {
-  const { nodeId, collections, buildCtx, onToast } = props;
+  const { nodeId, endpoint, collections, buildCtx, onToast, onExecuted } = props;
 
-  const node = findNode(collections, nodeId);
-  const items = useMemo(() => (node ? collectRunnableRequests(node) : []), [node]);
+  const node = endpoint ? null : findNode(collections, nodeId);
+  const items = useMemo(() => {
+    if (endpoint) return findSameEndpoint(collections, endpoint).map(({ req, path }) => ({ request: req, path }));
+    return node ? collectRunnableRequests(node) : [];
+  }, [endpoint, node, collections]);
+  const targetName = endpoint ? `同接口 ${endpoint.method} ${endpoint.path}` : (node ? node.name : '');
+  const fileName = endpoint ? (String(endpoint.path).split('/').filter(Boolean).pop() || 'endpoint') : (node ? node.name : 'run');
 
   const [selected, setSelected] = useState(() => new Set(items.map((it) => it.request.id)));
   const [iterations, setIterations] = useState(1);
@@ -28,7 +36,7 @@ export default function RunnerPanel(props) {
   const stopRef = useRef(false);
   const startTimeRef = useRef(null);
 
-  if (!node) {
+  if (!endpoint && !node) {
     return <div className="response-placeholder">目标集合/文件夹已删除</div>;
   }
 
@@ -88,6 +96,7 @@ export default function RunnerPanel(props) {
         let entry;
         try {
           const r = await executeRequest(task.request, { ...ctx, varMap: iterVarMap });
+          if (onExecuted) { try { onExecuted(task.request, r); } catch (err) { /* 回调异常不影响运行 */ } }
           const failedTests = r.tests.filter((t) => !t.passed);
           entry = {
             iteration: task.iter + 1,
@@ -131,7 +140,7 @@ export default function RunnerPanel(props) {
     }
     await Promise.all(workers);
     return results.filter(Boolean);
-  }, [concurrency, dataRows, iterations]);
+  }, [concurrency, dataRows, iterations, onExecuted]);
 
   const handleRun = async () => {
     const runItems = items.filter((it) => selected.has(it.request.id));
@@ -171,7 +180,8 @@ export default function RunnerPanel(props) {
         delayMs,
         ctx: buildCtx(),
         onProgress: (entry) => setEntries((prev) => [...prev, entry]),
-        shouldStop: () => stopRef.current
+        shouldStop: () => stopRef.current,
+        onExecuted
       });
       setSummary(r.summary);
     }
@@ -183,10 +193,10 @@ export default function RunnerPanel(props) {
   const handleExport = async () => {
     if (!summary) return;
     const content = exportRunReport(
-      { name: node.name, time: new Date().toLocaleString() },
+      { name: targetName, time: new Date().toLocaleString() },
       entries, summary
     );
-    const res = await window.api.exportFile({ defaultName: `${node.name}-run-report.md`, content });
+    const res = await window.api.exportFile({ defaultName: `${fileName}-run-report.md`, content });
     if (res.ok) onToast('已导出：' + res.filePath, 'success');
     else if (!res.canceled) onToast('导出失败：' + res.error, 'error');
   };
@@ -200,7 +210,8 @@ export default function RunnerPanel(props) {
     <div className="runner-panel">
       <div className="runner-config">
         <div className="runner-section-title">运行目标</div>
-        <div className="runner-target">{node.name}（{items.length} 个请求）</div>
+        <div className="runner-target" title={endpoint ? endpoint.path : undefined}>{targetName}（{items.length} 个请求）</div>
+        {endpoint && <div className="meta runner-target-hint">运行的是集合里已保存的版本；结果会记入发送历史，之后可在「同接口」里对比</div>}
 
         <div className="runner-req-list">
           <label className="runner-req-row runner-req-head">
@@ -218,7 +229,10 @@ export default function RunnerPanel(props) {
               <span className="item-name" title={request.url}>{request.name || request.url}</span>
             </label>
           ))}
-          {items.length === 0 && (
+          {items.length === 0 && endpoint && (
+            <div className="empty-hint">集合里已没有这个接口的已保存请求</div>
+          )}
+          {items.length === 0 && !endpoint && (
             <EmptyGuide
               title="该节点下没有可运行的请求"
               desc="批量运行会递归收集该集合 / 文件夹及其子文件夹里的请求；未保存的请求与 Mock 占位请求不在范围内。先在集合树里把请求拖进来，或新建请求后 Ctrl+S 保存。"
@@ -302,13 +316,27 @@ export default function RunnerPanel(props) {
             {summary.stopped && <span className="runner-stat runner-stat-bad">已中止</span>}
           </div>
         )}
+        {entries.length > 0 && (() => {
+          const s = summarizeEntries(entries);
+          return (
+            <div className="runner-summary runner-summary-sub">
+              <span className="meta">状态码</span>
+              {s.statuses.map(([code, n]) => (
+                <span key={code} className={`status-tag ${code === 'ERR' || Number(code) >= 400 ? 'status-bad' : 'status-good'}`}>{code} × {n}</span>
+              ))}
+              <span className="runner-stat">平均 <b>{s.avgMs} ms</b></span>
+              {entries.length > 1 && <span className="runner-stat">P95 <b>{s.p95Ms} ms</b></span>}
+              {entries.length > 1 && <span className="runner-stat">最慢 <b>{s.maxMs} ms</b></span>}
+            </div>
+          );
+        })()}
 
         <div className="runner-entry-list">
           {shownEntries.length === 0 && !running && (
             <div className="empty-hint">{entries.length === 0 ? '点击"运行"开始批量执行' : '无失败项'}</div>
           )}
           {shownEntries.map((e, i) => (
-            <RunEntry key={`${e.iteration}-${e.requestId}-${i}`} entry={e} />
+            <RunEntry key={`${e.iteration}-${e.requestId}-${i}`} entry={e} showPath={!!endpoint} />
           ))}
         </div>
       </div>
@@ -316,7 +344,7 @@ export default function RunnerPanel(props) {
   );
 }
 
-function RunEntry({ entry }) {
+function RunEntry({ entry, showPath = false }) {
   const [open, setOpen] = useState(false);
   const failedTests = entry.tests.filter((t) => !t.passed);
   const hasDetail = entry.error || failedTests.length > 0 || entry.scriptErrors.length > 0 || entry.tests.length > 0;
@@ -329,6 +357,7 @@ function RunEntry({ entry }) {
         <span className="meta">#{entry.iteration}</span>
         <span className={`method method-${entry.method}`}>{entry.method}</span>
         <span className="item-name" title={entry.url}>{entry.name}</span>
+        {showPath && entry.path && <span className="meta runner-entry-path" title={entry.path.join(' / ')}>{entry.path.slice(1).join(' / ') || entry.path[0]}</span>}
         <span className={`status-tag ${entry.status === 'ERR' || entry.status >= 400 ? 'status-bad' : 'status-good'}`}>
           {entry.status}
         </span>

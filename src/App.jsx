@@ -67,8 +67,9 @@ import {
 
 } from './utils/collectionUtil.js';
 
-import { historyMatches, findSameEndpoint } from './utils/endpointUtil.js';
+import { historyMatches, findSameEndpoint, uriKey } from './utils/endpointUtil.js';
 import SameEndpointMenu from './components/SameEndpointMenu.jsx';
+import BatchEditModal from './components/BatchEditModal.jsx';
 
 import { newEnvironment, buildVarMap, resolveRequest, mergeVariables } from './utils/envUtil.js';
 
@@ -283,6 +284,8 @@ export default function App() {
   const [tabGroups, setTabGroups] = useState([]); // 标签分组（Chrome 式）
   // 「同接口 → 对比」写入工具箱 Diff 的预填内容（会话级，不持久化，响应体可能很大）
   const [diffPrefill, setDiffPrefill] = useState(null);
+  // 同接口批量修改弹窗：{ method, url, title }（打开时的接口快照）
+  const [batchEdit, setBatchEdit] = useState(null);
 
   const [activeTabId, setActiveTabId] = useState(null);
 
@@ -439,7 +442,7 @@ export default function App() {
 
       (kind !== 'tool' || t.tool === extra.tool) &&
 
-      (kind !== 'runner' || t.nodeId === extra.nodeId));
+      (kind !== 'runner' || (extra.endpoint ? (t.endpoint && t.endpoint.key === extra.endpoint.key) : (!t.endpoint && t.nodeId === extra.nodeId))));
 
     if (found) {
 
@@ -488,6 +491,8 @@ export default function App() {
     }
 
     if (tab.kind === 'runner') {
+
+      if (tab.endpoint) return { icon: 'play', label: `运行 ${tab.endpoint.path.split('/').filter(Boolean).pop() || tab.endpoint.path}`, title: `批量运行同接口 ${tab.endpoint.key}` };
 
       const node = findNode(collections, tab.nodeId);
 
@@ -549,7 +554,7 @@ export default function App() {
 
             if (t.kind && t.kind !== 'request') {
 
-              return { id: t.id || uuid(), kind: t.kind, envId: t.envId, tool: t.tool, nodeId: t.nodeId, config: t.config, groupId: t.groupId };
+              return { id: t.id || uuid(), kind: t.kind, envId: t.envId, tool: t.tool, nodeId: t.nodeId, endpoint: t.endpoint, config: t.config, groupId: t.groupId };
 
             }
 
@@ -695,7 +700,7 @@ export default function App() {
 
             ? { id: t.id, kind: 'request', request: t.request, groupId: t.groupId }
 
-            : { id: t.id, kind: t.kind, envId: t.envId, tool: t.tool, nodeId: t.nodeId, config: t.config, groupId: t.groupId }
+            : { id: t.id, kind: t.kind, envId: t.envId, tool: t.tool, nodeId: t.nodeId, endpoint: t.endpoint, config: t.config, groupId: t.groupId }
 
         )),
 
@@ -1201,6 +1206,30 @@ export default function App() {
 
   /** 实际发送逻辑：供手动发送与失败视图的重试（可携改动后的请求快照）复用 */
 
+  /** 写入发送历史：保留原请求 id（requestId）与耗时/体积，并附截断后的响应快照供回看（单发与同接口批量运行共用） */
+  const recordHistory = (reqSnapshot, result) => {
+    if (!reqSnapshot || !result) return;
+    const snapBody = typeof result.body === 'string' ? result.body.slice(0, 20480) : '';
+    setHistory((prev) => [{
+      ...reqSnapshot,
+      id: uuid(),
+      requestId: reqSnapshot.id,
+      time: new Date().toISOString(),
+      status: result.ok ? result.status : 'ERR',
+      timeMs: result.timeMs,
+      sizeBytes: result.ok ? result.sizeBytes : undefined,
+      responseSnapshot: result.ok ? {
+        status: result.status,
+        statusText: result.statusText,
+        headers: result.headers,
+        body: snapBody,
+        bodyTruncated: typeof result.body === 'string' && result.body.length > 20480,
+        timeMs: result.timeMs,
+        sizeBytes: result.sizeBytes
+      } : undefined
+    }, ...prev].slice(0, 100));
+  };
+
   const doSend = async (tabId, reqSnapshot) => {
 
     // 发送即让位：侧边栏展开时自动收起，把宽度让给请求参数与响应
@@ -1331,45 +1360,7 @@ export default function App() {
 
     if (errors.length) pushNotice(`脚本异常（${reqSnapshot.name || finalReq.url}）：${errors.join('；')}`, 'error');
 
-    // 历史条目：保留原请求 id（requestId）与耗时/体积，并附截断后的响应快照供回看
-
-    const snapBody = typeof result.body === 'string' ? result.body.slice(0, 20480) : '';
-
-    setHistory((prev) => [{
-
-      ...reqSnapshot,
-
-      id: uuid(),
-
-      requestId: reqSnapshot.id,
-
-      time: new Date().toISOString(),
-
-      status: result.ok ? result.status : 'ERR',
-
-      timeMs: result.timeMs,
-
-      sizeBytes: result.ok ? result.sizeBytes : undefined,
-
-      responseSnapshot: result.ok ? {
-
-        status: result.status,
-
-        statusText: result.statusText,
-
-        headers: result.headers,
-
-        body: snapBody,
-
-        bodyTruncated: typeof result.body === 'string' && result.body.length > 20480,
-
-        timeMs: result.timeMs,
-
-        sizeBytes: result.sizeBytes
-
-      } : undefined
-
-    }, ...prev].slice(0, 100));
+    recordHistory(reqSnapshot, result);
 
 
     } catch (err) {
@@ -1543,6 +1534,38 @@ export default function App() {
   };
 
   /** 同接口 → 对比：左 = 选中的请求，右 = 当前请求，在工具箱 Diff 中打开（默认格式化 JSON，可再用 AI 解读） */
+  /** 同接口 → 运行全部：打开批量运行（目标 = 同接口所有已保存请求），每条结果写入发送历史 */
+  const handleRunSameEndpoint = () => {
+    if (!activeRequest) return;
+    const key = uriKey(activeRequest);
+    const method = (activeRequest.method || 'GET').toUpperCase();
+    openPageTab('runner', { endpoint: { key, method, url: activeRequest.url, path: key.slice(key.indexOf(' ') + 1) } });
+  };
+
+  /** 同接口 → 批量修改 */
+  const handleOpenBatchEdit = () => {
+    if (!activeRequest) return;
+    setBatchEdit({ method: activeRequest.method, url: activeRequest.url, title: uriKey(activeRequest) });
+  };
+
+  /**
+   * 批量更新集合里的请求（按 id 覆盖并保存）；已打开且无未保存修改的标签同步刷新。
+   * 返回修改前的请求，供撤销时再传回来。
+   */
+  const applyRequestUpdates = (updated) => {
+    const list = (updated || []).map(normalizeRequest);
+    const prev = list.map((u) => findRequestById(collections, u.id)).filter(Boolean);
+    const byId = new Map(list.map((u) => [u.id, u]));
+    setCollections((cols) => list.reduce((tree, r) => upsertRequestById(tree, r).tree, cols));
+    setTabs((ts) => ts.map((t) => (
+      t.kind === 'request' && t.request && byId.has(t.request.id) && !isTabDirty(t)
+        ? { ...t, request: normalizeOpenedRequest(byId.get(t.request.id)) }
+        : t
+    )));
+    showToast(`已更新 ${list.length} 条请求`, 'success');
+    return prev;
+  };
+
   const handleCompareSameEndpoint = (other) => {
     if (!activeRequest || !other) return;
     const left = responseFor(other);
@@ -3793,6 +3816,8 @@ export default function App() {
                 hasResponse={(r) => !!responseFor(r)}
                 onOpen={handleOpenRequest}
                 onCompare={handleCompareSameEndpoint}
+                onRunAll={handleRunSameEndpoint}
+                onBatchEdit={handleOpenBatchEdit}
               />
 
               <span className="flex-spacer" />
@@ -4072,7 +4097,13 @@ export default function App() {
 
           <RunnerPanel
 
+            key={curTab.id}
+
             nodeId={curTab.nodeId}
+
+            endpoint={curTab.endpoint}
+
+            onExecuted={curTab.endpoint ? (request, r) => r && r.result && recordHistory(request, r.result) : undefined}
 
             collections={collections}
 
@@ -4422,6 +4453,16 @@ export default function App() {
 
         <CurlImportModal onConfirm={handleCurlImport} onClose={() => setModal(null)} />
 
+      )}
+
+      {batchEdit && (
+        <BatchEditModal
+          items={findSameEndpoint(collections, batchEdit)}
+          dirtyIds={new Set(tabs.filter((t) => t.kind === 'request' && isTabDirty(t)).map((t) => t.request.id))}
+          title={batchEdit.title}
+          onApply={applyRequestUpdates}
+          onClose={() => setBatchEdit(null)}
+        />
       )}
 
       {modal && modal.type === 'codegen' && activeRequest && (

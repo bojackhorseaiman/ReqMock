@@ -23,8 +23,10 @@ function fmtTime(t) {
  * @param {function} hasResponse      (req) => 是否有可用于对比的响应
  * @param {function} onOpen           (req) => void
  * @param {function} onCompare        (req) => void
+ * @param {function} [onRunAll]       () => void  批量运行同接口全部已保存请求
+ * @param {function} [onBatchEdit]    () => void  批量修改同接口请求（域名 / 参数）
  */
-export default function SameEndpointMenu({ items, current, lastSendOf, hasResponse, onOpen, onCompare }) {
+export default function SameEndpointMenu({ items, current, lastSendOf, hasResponse, onOpen, onCompare, onRunAll, onBatchEdit }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const wrapRef = useRef(null);
@@ -125,7 +127,19 @@ export default function SameEndpointMenu({ items, current, lastSendOf, hasRespon
             })}
             {rows.length === 1 && kw && <div className="same-ep-empty">没有匹配的请求</div>}
           </div>
-          <div className="same-ep-foot">单击打开；「对比」比较两者最近一次的响应，可再用 AI 解读</div>
+          <div className="same-ep-foot">
+            <span className="same-ep-foot-hint">单击打开；「对比」比较两者最近一次的响应</span>
+            {onRunAll && (
+              <button type="button" className="btn-secondary same-ep-act" title={`运行集合里已保存的 ${list.length} 个请求，汇总状态码和耗时`} onClick={() => { setOpen(false); onRunAll(); }}>
+                运行全部 {list.length}
+              </button>
+            )}
+            {onBatchEdit && (
+              <button type="button" className="btn-secondary same-ep-act" title="统一替换域名、设置或删除参数，应用前逐条预览" onClick={() => { setOpen(false); onBatchEdit(); }}>
+                批量修改…
+              </button>
+            )}
+          </div>
         </div>
       )}
     </span>
