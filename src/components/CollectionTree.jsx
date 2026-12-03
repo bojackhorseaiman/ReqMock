@@ -41,7 +41,7 @@ function loadOpenMap() {
 
 const METHOD_SHORT = { DELETE: 'DEL', OPTIONS: 'OPT' };
 const displayName = (r) => (r.name && r.name !== '未命名请求' ? r.name : nameFromUrl(r.url));
-/** URL 不以 {{变量}} 开头 = 写死了域名，切换环境不起作用 */
+/** URL 不以 {{变量}} 开头 = 固定域名，切换环境不起作用 */
 const isHardHost = (url) => { const u = String(url || '').trim(); return !!u && !u.startsWith('{{'); };
 const okStatus = (s) => typeof s === 'number' && s < 400;
 
@@ -66,7 +66,7 @@ function relTime(iso) {
  * 集合树：集合 > 嵌套文件夹 > 请求，支持按关键字过滤（filter）
  * - 过滤范围：集合/文件夹名称、请求名称、请求 URL、请求方法（GET/POST 等）
  * - 拖拽排序：请求之间、文件夹之间、请求拖入/拖出文件夹、悬停自动展开
- * - 行尾信息：同接口条数（点开同接口列表）/ 写死域名标记 / 最近一次发送状态；悬停显示路径与状态
+ * - 行尾信息：同接口条数（点开同接口列表）/ 固定域名标记 / 最近一次发送状态；悬停显示路径与状态
  * - 悬停只露「运行/发送」和「⋯」，其余操作在 ⋯ 与右键菜单里
  * - 置顶区：右键「置顶」的请求固定在最上方；展开状态重启后保留
  */
@@ -573,7 +573,7 @@ function RequestRow({ t, req, node, guides, pinnedRow = false, parentName }) {
   );
 }
 
-/** 请求行悬停提示：路径 / 域名 / 最近状态 / 同接口 / 写死域名 */
+/** 请求行悬停提示：路径 / 域名 / 最近状态 / 同接口 / 固定域名 */
 function TreeTip({ tip }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: tip.x, top: tip.y });
@@ -605,7 +605,7 @@ function TreeTip({ tip }) {
         ) : <span className="tree-tip-dim">还没有发送记录</span>}
       </div>
       {info.same > 1 && <div className="tree-tip-dim">同接口共 {info.same} 条，点 ×{info.same} 查看列表</div>}
-      {info.hard && <div className="tree-tip-warn">写死域名，切换环境不起作用</div>}
+      {info.hard && <div className="tree-tip-warn">固定域名，切换环境不起作用</div>}
       {info.inTab && <div className="tree-tip-dim">已在标签中打开</div>}
     </div>
   );
