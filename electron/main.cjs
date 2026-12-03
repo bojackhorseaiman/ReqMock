@@ -6,9 +6,9 @@ const { app, BrowserWindow, ipcMain, dialog, Menu, shell, screen } = require('el
 const path = require('path');
 const fs = require('fs');
 
-// RDP/VM 环境 GPU 进程 DLL 缺失修复（exit_code=-1073741515）
-app.disableHardwareAcceleration();
-app.commandLine.appendSwitch('disable-gpu');
+// RDP/VM 环境 GPU 进程 DLL 缺失（exit_code=-1073741515）：no-sandbox 避免沙箱模式下 GPU 子进程加载缺失的 DLL。
+// GPU 加速不再无条件关闭（此前这里直接关掉，导致所有机器都走 CPU 软件渲染，毛玻璃/动画只有 15–20fps），
+// 改由下方崩溃标记自适应：支持就用 GPU，GPU 进程崩过一次就自动降级。
 app.commandLine.appendSwitch('no-sandbox');
 
 // dev 实例使用独立 userData：避免与已安装的正式版共用 reqmock-store.json 互相覆盖
@@ -16,13 +16,32 @@ if (!app.isPackaged) {
   app.setPath('userData', path.join(app.getPath('appData'), 'ReqMock-dev'));
 }
 
-// GPU 加速自适应：检测上次是否因 GPU 崩溃退出，是则本次禁用 GPU
+// GPU 加速自适应：GPU 进程崩溃过（标记文件存在）就禁用 GPU。
+// 标记记录崩溃时的版本号：同一版本一直走软件渲染（RDP/虚拟机上最多崩一次，不会每隔一次启动崩一次）；
+// 升级到新版本后自动重试一次 GPU。旧格式标记（纯时间戳）视为当前版本。
 const gpuCrashFlag = path.join(app.getPath('userData'), '.gpu-crash');
+let gpuDisabledByCrash = false;
 if (fs.existsSync(gpuCrashFlag)) {
-  // 上次 GPU 崩溃过，本次禁用 GPU 并清除标记（下次重新尝试）
-  app.disableHardwareAcceleration();
-  app.commandLine.appendSwitch('disable-gpu');
-  try { fs.unlinkSync(gpuCrashFlag); } catch (e) { /* 忽略 */ }
+  let ver = null;
+  try { ver = JSON.parse(fs.readFileSync(gpuCrashFlag, 'utf-8')).version || null; } catch (e) { ver = app.getVersion(); }
+  if (ver === app.getVersion()) {
+    gpuDisabledByCrash = true;
+    app.disableHardwareAcceleration();
+    app.commandLine.appendSwitch('disable-gpu');
+  } else {
+    try { fs.unlinkSync(gpuCrashFlag); } catch (e) { /* 忽略 */ }
+  }
+}
+
+/**
+ * 是否在用 GPU 合成（毛玻璃 / 大面积动画只在 GPU 下开启）。
+ * 注意：GPU 进程在第一个窗口渲染后才启动，之前读到的一律是 disabled_software；
+ * 所以渲染层在首帧后再来问，并在 gpu-info-update 时推送最新状态。
+ */
+function gpuStatus() {
+  let compositing = 'unknown';
+  try { compositing = String(app.getGPUFeatureStatus().gpu_compositing || 'unknown'); } catch (e) { /* ready 前不可用 */ }
+  return { accelerated: compositing.startsWith('enabled'), compositing, disabledByCrash: gpuDisabledByCrash };
 }
 
 const os = require('os');
@@ -408,8 +427,31 @@ app.whenReady().then(() => {
   // 监听 GPU 进程崩溃：写入标记文件，下次启动自动禁用 GPU
   app.on('child-process-gone', (event, details) => {
     if (details.type === 'GPU' || details.name === 'GPU') {
-      try { fs.writeFileSync(gpuCrashFlag, String(Date.now()), 'utf-8'); } catch (e) { /* 忽略 */ }
+      // 正常退出（如系统休眠恢复时主动重启 GPU 进程）不记为崩溃
+      if (details.reason === 'clean-exit') return;
+      try {
+        fs.writeFileSync(gpuCrashFlag, JSON.stringify({ at: Date.now(), version: app.getVersion(), reason: details.reason, exitCode: details.exitCode }), 'utf-8');
+      } catch (e) { /* 忽略 */ }
+      // 本次会话里 Chromium 会自动回落到软件合成：通知界面关掉毛玻璃等重效果
+      setTimeout(() => {
+        for (const w of BrowserWindow.getAllWindows()) {
+          if (!w.isDestroyed()) w.webContents.send('gpu:status', { ...gpuStatus(), accelerated: false });
+        }
+      }, 300);
     }
+  });
+  ipcMain.handle('gpu:status', () => gpuStatus());
+  // GPU 信息更新（GPU 进程启动完成 / 回落软件渲染）时推送，去抖并只在结果变化时发
+  let lastGpuAccel = null;
+  let gpuTimer = null;
+  app.on('gpu-info-update', () => {
+    clearTimeout(gpuTimer);
+    gpuTimer = setTimeout(() => {
+      const st = gpuStatus();
+      if (st.accelerated === lastGpuAccel) return;
+      lastGpuAccel = st.accelerated;
+      for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('gpu:status', st);
+    }, 200);
   });
 
   // 应用菜单仅保留系统编辑角色（mac 另加 appMenu），菜单 UI 由渲染层自定义集成菜单栏承担；

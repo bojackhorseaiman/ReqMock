@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, memo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, memo, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
 import { findRequestAncestorIds, nameFromUrl, countRequests } from '../utils/collectionUtil.js';
 import { uriKey } from '../utils/endpointUtil.js';
@@ -11,8 +11,14 @@ import { JbIcon } from './Icons.jsx';
  * - 卡片：方法 + 名称 / 路径 / 域名（变量或固定）+ 同接口 ×N + 最近状态；悬停 ▶ 发送、⋯ 菜单
  * - 收起后保留搜索词、所在文件夹、筛选与滚动位置（组件常驻，只是隐藏）
  *
- * 性能：App 每次输入都会重渲染，外层只把最新回调存进 ref，内层 Body 只随数据变化重渲染。
+ * 性能：
+ * - App 每次输入都会重渲染：外层只把最新回调存进 ref，内层 Body / 卡片用 memo + 稳定回调，只随数据变化重渲染
+ * - 启动后空闲时预先渲染（隐藏），首次打开不用现建几百张卡片；收起后整体 content-visibility:hidden，不参与样式/布局
+ * - 打开 / 切换只给前 9 张卡片播入场动画；搜索不播动画、用 useDeferredValue 保证输入跟手
+ * - 切换文件夹先渲染前 ~40 张卡片，其余下一帧补上；屏幕外分段 content-visibility:auto 跳过排版
  */
+const LEAD = 9;          // 播入场动画的卡片数（16ms 错开，最后一张 128ms 开始）
+const FIRST_BATCH = 40;  // 切换后首帧渲染的卡片数
 
 const METHOD_SHORT = { DELETE: 'DEL', OPTIONS: 'OPT' };
 const displayName = (r) => (r.name && r.name !== '未命名请求' ? r.name : nameFromUrl(r.url));
@@ -47,9 +53,24 @@ export default function CollectionsPopover(props) {
   const hRef = useRef(props);
   hRef.current = props;
 
-  // 首次打开才挂载，之后常驻（隐藏时保留状态）
+  // 启动后空闲时预先挂载（隐藏），之后常驻（收起时保留状态）
   const [mounted, setMounted] = useState(open);
   useEffect(() => { if (open) setMounted(true); }, [open]);
+  useEffect(() => {
+    if (mounted) return undefined;
+    const ric = window.requestIdleCallback || ((fn) => setTimeout(fn, 1200));
+    const cancel = window.cancelIdleCallback || clearTimeout;
+    const id = ric(() => setMounted(true), { timeout: 4000 });
+    return () => cancel(id);
+  }, [mounted]);
+
+  // 收起动画结束后「停放」：content-visibility:hidden 跳过隐藏浮层的样式与布局（打开前先解除）
+  const [parked, setParked] = useState(!open);
+  useLayoutEffect(() => {
+    if (open) { setParked(false); return undefined; }
+    const t = setTimeout(() => setParked(true), 300);
+    return () => clearTimeout(t);
+  }, [open]);
 
   // 位置：活动栏右侧整块（四周留 6–8px）；缩放原点 = 「API 集合」图标中心
   const [geo, setGeo] = useState(null);
@@ -103,7 +124,7 @@ export default function CollectionsPopover(props) {
       <div className={`cpop-scrim${open ? ' show' : ''}`} style={geo ? geo.scrim : undefined} />
       <div
         ref={rootRef}
-        className={`cpop${open ? ' show' : ''}`}
+        className={`cpop${open ? ' show' : ''}${parked && !open ? ' parked' : ''}`}
         style={geo ? { ...geo.pop, transformOrigin: geo.origin } : { visibility: 'hidden' }}
         aria-hidden={!open}
       >
@@ -164,13 +185,28 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
   const [nav, setNav] = useState(null); // node id | 'pin' | 'recent'
   const [q, setQ] = useState('');
   const [chip, setChip] = useState('all'); // all | fixed | fail
-  const [anim, setAnim] = useState({ key: 0, mode: 'stagger' });
   const [menu, setMenu] = useState(null); // { x, y, kind, id, name }
   const [flashId, setFlashId] = useState(null);
   const [pressedId, setPressedId] = useState(null);
-  const bump = (mode) => setAnim((a) => ({ key: a.key + 1, mode: reduceMotion() ? null : mode }));
   const searchRef = useRef(null);
   const scrollRef = useRef(null);
+  const animRef = useRef(null);
+  // 入场动画：只切换容器 class 重播前 LEAD 张卡片的动画，不重建 DOM（以前是换 key 整体重挂载）
+  const bump = () => {
+    const el = animRef.current;
+    if (!el || reduceMotion()) return;
+    el.classList.remove('cpop-anim-stagger');
+    void el.offsetWidth;
+    el.classList.add('cpop-anim-stagger');
+  };
+  // 切换文件夹 / 筛选后先渲染一部分卡片，下一帧补齐，首帧更快出现
+  const [fullRender, setFullRender] = useState(true);
+  const partial = () => setFullRender(false);
+  useEffect(() => {
+    if (fullRender) return undefined;
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => setFullRender(true)));
+    return () => cancelAnimationFrame(id);
+  }, [fullRender]);
 
   const navValid = nav === 'pin' || nav === 'recent' || (nav && index.nodes.has(nav));
   const defaultNav = () => {
@@ -182,11 +218,11 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
   };
   const curNav = navValid ? nav : defaultNav();
 
-  // 打开：卡片依次弹出 + 聚焦搜索
-  useEffect(() => {
-    if (!open) { setMenu(null); return; }
-    bump('stagger');
-    const t = setTimeout(() => { if (searchRef.current) searchRef.current.focus(); }, 60);
+  // 打开：前几张卡片依次弹出 + 聚焦搜索
+  useLayoutEffect(() => {
+    if (!open) { setMenu(null); return undefined; }
+    bump();
+    const t = setTimeout(() => { if (searchRef.current) searchRef.current.focus({ preventScroll: true }); }, 30);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -198,7 +234,7 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
     handledRevealTick = revealTick;
     const hit = index.reqs.get(reveal.reqId);
     if (!hit) return undefined;
-    setNav(hit.top); setQ(''); setChip('all'); bump('stagger');
+    setNav(hit.top); setQ(''); setChip('all');
     setFlashId(reveal.reqId);
     const t1 = setTimeout(() => {
       const el = scrollRef.current && scrollRef.current.querySelector(`[data-card-id="${reveal.reqId}"]`);
@@ -210,7 +246,9 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
   }, [revealTick]);
 
   // ===== 内容：分段 =====
-  const qq = q.trim().toLowerCase();
+  // 搜索词延后一拍参与计算：输入框先更新，结果在空闲时跟上
+  const dq = useDeferredValue(q);
+  const qq = dq.trim().toLowerCase();
   const sections = useMemo(() => {
     const out = [];
     const reqsOf = (node) => (node.requests || []).map((r) => index.reqs.get(r.id)).filter(Boolean);
@@ -266,12 +304,12 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
       if (!bar || reduceMotion()) return;
       bar.classList.remove('cpop-flash'); void bar.offsetWidth; bar.classList.add('cpop-flash');
       setTimeout(() => bar.classList.remove('cpop-flash'), 800);
-    }, 140);
+    }, 60);
   };
   const openReq = (r) => {
     setPressedId(r.id);
     h().onOpenRequest(r);
-    closeSoon(110);
+    h().onClose();
     flashEditor();
   };
   const sendReq = (r) => { if (h().onSendRequest) h().onSendRequest(r); };
@@ -313,9 +351,32 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
     }
   };
 
-  const pickNav = (id) => { setNav(id); setQ(''); bump('stagger'); if (scrollRef.current) scrollRef.current.scrollTop = 0; };
-  const pickChip = (c) => { setChip(c); bump('stagger'); if (scrollRef.current) scrollRef.current.scrollTop = 0; };
-  const onSearch = (v) => { setQ(v); bump('fade'); if (scrollRef.current) scrollRef.current.scrollTop = 0; };
+  const pickNav = (id) => { if (id === curNav && !q) return; setNav(id); setQ(''); partial(); if (scrollRef.current) scrollRef.current.scrollTop = 0; };
+  const pickChip = (c) => { if (c === chip) return; setChip(c); partial(); if (scrollRef.current) scrollRef.current.scrollTop = 0; };
+  const onSearch = (v) => { setQ(v); if (scrollRef.current) scrollRef.current.scrollTop = 0; };
+  // 切换文件夹 / 筛选 / 定位后（DOM 已更新）重播入场动画
+  const viewKey = `${curNav}|${chip}|${revealTick || 0}`;
+  const firstView = useRef(true);
+  useLayoutEffect(() => {
+    if (firstView.current) { firstView.current = false; return; }
+    bump();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewKey]);
+
+  // 卡片回调保持引用稳定（memo 才有效）：实际逻辑每次渲染更新到 ref
+  const cardApi = useRef({});
+  cardApi.current = {
+    open: openReq,
+    send: sendReq,
+    menu: openMenu,
+    same: (r) => { h().onOpenSameEndpoint && h().onOpenSameEndpoint(r); h().onClose(); }
+  };
+  const stable = useMemo(() => ({
+    open: (r) => cardApi.current.open(r),
+    send: (r) => cardApi.current.send(r),
+    menu: (e, k, id, name) => cardApi.current.menu(e, k, id, name),
+    same: (r) => cardApi.current.same(r)
+  }), []);
   const locate = () => {
     const H = h();
     if (H.onRevealRequest) H.onRevealRequest();
@@ -357,6 +418,7 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
   }
 
   let stagger = 0;
+  let budget = fullRender ? Infinity : FIRST_BATCH;
   return (
     <>
       <div className="cpop-head">
@@ -406,7 +468,7 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
           </div>
           <div className="cpop-scroll" ref={scrollRef}>
             <div className="cpop-scroll-in" ref={innerRef}>
-              <div key={anim.key} className={`cpop-anim${anim.mode ? ` cpop-anim-${anim.mode}` : ''}`}>
+              <div ref={animRef} className="cpop-anim">
                 {importing && <div className="pane-skeleton" aria-busy="true"><i /><i /><i /><i /></div>}
                 {!importing && (collections || []).length === 0 && (
                   <div className="empty-guide cpop-empty-guide">
@@ -418,21 +480,24 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
                   </div>
                 )}
                 {!importing && sections.map((s) => {
-                  const items = s.items.filter(pass);
-                  if (!items.length && (chip !== 'all' || !s.nodeId)) return null;
-                  const si = stagger++;
+                  const all = s.items.filter(pass);
+                  if (!all.length && (chip !== 'all' || !s.nodeId)) return null;
+                  if (budget <= 0) return null;
+                  const items = all.length > budget ? all.slice(0, budget) : all;
+                  budget -= Math.max(1, items.length);
+                  const si = stagger;
                   return (
-                    <section key={s.id} className="cpop-sec-wrap">
+                    <section key={s.id} className="cpop-sec-wrap" style={{ containIntrinsicSize: `auto ${48 + Math.ceil(all.length / 3) * 96}px` }}>
                       <div
-                        className="cpop-sec"
-                        style={{ '--i': Math.min(si, 14) }}
+                        className={`cpop-sec${si < LEAD ? ' lead' : ''}`}
+                        style={si < LEAD ? { '--i': si } : undefined}
                         onContextMenu={s.nodeId ? (e) => openMenu(e, s.nodeKind || 'folder', s.nodeId, index.nodes.get(s.nodeId) ? index.nodes.get(s.nodeId).node.name : '') : undefined}
                       >
                         <b>{s.title}</b>
                         {s.sub && <span className="cpop-sec-sub">{s.sub}</span>}
-                        <span className="cpop-sec-c">{items.length}</span>
+                        <span className="cpop-sec-c">{all.length}</span>
                         <span className="cpop-sec-ln" />
-                        {s.runnable && items.length > 0 && (
+                        {s.runnable && all.length > 0 && (
                           <span className="cpop-sec-act" title="批量运行这个文件夹里的请求" onClick={() => { h().onOpenRunner && h().onOpenRunner(s.nodeId); closeSoon(); }}>
                             <JbIcon name="play" size={11} />运行全部
                           </span>
@@ -443,7 +508,7 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
                           </span>
                         )}
                       </div>
-                      {items.length === 0 ? (
+                      {all.length === 0 ? (
                         <div className="cpop-sec-empty">空文件夹</div>
                       ) : (
                         <div className="cpop-grid">
@@ -451,7 +516,7 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
                             <Card
                               key={x.req.id}
                               req={x.req}
-                              idx={Math.min(stagger++, 14)}
+                              idx={stagger++}
                               where={curNav === 'pin' || curNav === 'recent' ? x.path.slice(1).join(' / ') || x.path[0] : ''}
                               same={index.same.get(uriKey(x.req)) || 1}
                               last={lastSendMap ? lastSendMap.get(x.req.id) : null}
@@ -459,10 +524,10 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
                               inTab={inTab.has(x.req.id)}
                               selected={x.req.id === activeRequestId || x.req.id === pressedId}
                               flash={x.req.id === flashId}
-                              onOpen={openReq}
-                              onSend={sendReq}
-                              onMenu={openMenu}
-                              onSame={(r) => { h().onOpenSameEndpoint && h().onOpenSameEndpoint(r); closeSoon(110); }}
+                              onOpen={stable.open}
+                              onSend={stable.send}
+                              onMenu={stable.menu}
+                              onSame={stable.same}
                             />
                           ))}
                         </div>
@@ -591,8 +656,8 @@ const Card = memo(function Card({ req, idx, where, same, last, sending, inTab, s
 
   return (
     <div
-      className={`cpop-card${selected ? ' sel' : ''}${flash ? ' flash' : ''}`}
-      style={{ '--i': idx }}
+      className={`cpop-card${selected ? ' sel' : ''}${flash ? ' flash' : ''}${idx < LEAD ? ' lead' : ''}`}
+      style={idx < LEAD ? { '--i': idx } : undefined}
       data-card-id={req.id}
       title={`${method} ${req.url || ''}`}
       onClick={() => onOpen(req)}

@@ -534,6 +534,18 @@ export default function App() {
 
 
 
+  // ---- GPU 合成状态：没有 GPU（软件渲染）时 <html data-gpu="off">，CSS 据此关掉毛玻璃等重效果 ----
+  useEffect(() => {
+    const apply = (st) => { document.documentElement.dataset.gpu = st && st.accelerated === false ? 'off' : 'on'; };
+    if (!window.api || !window.api.gpuStatus) return undefined;
+    // GPU 进程在首帧之后才就绪：首帧后问一次，2 秒后再复查一次（期间默认按有 GPU 处理）
+    const ask = () => window.api.gpuStatus().then(apply).catch(() => {});
+    const t1 = setTimeout(ask, 300);
+    const t2 = setTimeout(ask, 2000);
+    const off = window.api.onGpuStatus ? window.api.onGpuStatus(apply) : null;
+    return () => { clearTimeout(t1); clearTimeout(t2); if (off) off(); };
+  }, []);
+
   // ---- 初始加载持久化数据（含旧版数据结构迁移） ----
 
   useEffect(() => {

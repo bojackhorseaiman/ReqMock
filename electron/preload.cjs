@@ -58,6 +58,13 @@ contextBridge.exposeInMainWorld('api', {
 
   // 应用信息 / 编辑命令 / 开发者工具（自定义菜单栏用）
   appVersion: () => ipcRenderer.invoke('app:version'),
+  // GPU 合成状态：{ accelerated, compositing, disabledByCrash }；onGpuStatus 在会话中 GPU 进程崩溃时推送
+  gpuStatus: () => ipcRenderer.invoke('gpu:status'),
+  onGpuStatus: (callback) => {
+    const listener = (event, st) => callback(st);
+    ipcRenderer.on('gpu:status', listener);
+    return () => ipcRenderer.removeListener('gpu:status', listener);
+  },
   editExec: (command) => {
     const allowed = ['undo', 'redo', 'cut', 'copy', 'paste', 'delete', 'selectAll'];
     if (!allowed.includes(command)) return Promise.resolve({ ok: false });

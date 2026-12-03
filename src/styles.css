@@ -12128,12 +12128,15 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
   --ease-spring: linear(0, 0.009, 0.0337, 0.0708, 0.1174, 0.1709, 0.2292, 0.2904, 0.3529, 0.4153, 0.4767, 0.536, 0.5927, 0.6462, 0.6962, 0.7425, 0.7848, 0.8233, 0.8578, 0.8886, 0.9157, 0.9394, 0.9599, 0.9773, 0.992, 1.0041, 1.014, 1.0219, 1.0279, 1.0324, 1.0355, 1.0374, 1.0383, 1.0384, 1.0377, 1.0366, 1.035, 1.0331, 1.031, 1.0287, 1);
   --glass-line: color-mix(in srgb, var(--text) 10%, transparent);
 }
-.cpop-scrim { position: fixed; z-index: 79; pointer-events: none; opacity: 0; background: rgba(0, 0, 0, 0.22); -webkit-backdrop-filter: blur(5px) saturate(120%); backdrop-filter: blur(5px) saturate(120%); }
+.cpop-scrim { position: fixed; z-index: 79; pointer-events: none; opacity: 0; background: rgba(0, 0, 0, 0.28); }
 .cpop-scrim.show { opacity: 1; }
 .cpop { position: fixed; z-index: 80; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; visibility: hidden; opacity: 0; transform: scale(0.05); pointer-events: none;
   background: color-mix(in srgb, var(--bg-panel) 80%, transparent); -webkit-backdrop-filter: blur(30px) saturate(170%); backdrop-filter: blur(30px) saturate(170%);
   border: 1px solid var(--glass-line); box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 28px 70px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.25), inset 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent); }
 .cpop.show { visibility: visible; opacity: 1; transform: none; pointer-events: auto; }
+.cpop { contain: strict; }
+.cpop:not(.parked) { will-change: transform, opacity; }
+.cpop.parked { content-visibility: hidden; }
 .cpop-head { display: flex; align-items: center; gap: 6px; height: 50px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--glass-line); flex-shrink: 0; }
 .cpop-title { font-size: 15px; font-weight: 600; white-space: nowrap; }
 .cpop-title span { margin-left: 6px; font-family: var(--font-mono); font-size: 12px; font-weight: 400; color: var(--text-dim); }
@@ -12171,9 +12174,10 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
 .cpop-seg-thumb { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 6px; pointer-events: none; background: var(--bg-active); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), inset 0 0.5px 0 color-mix(in srgb, var(--text) 10%, transparent); }
 .cpop-seg-opt { position: relative; z-index: 1; padding: 3px 12px; border-radius: 6px; font-size: 12.5px; color: var(--text-dim); white-space: nowrap; cursor: pointer; }
 .cpop-seg-opt.on { color: var(--text); }
-.cpop-scroll { flex: 1; overflow-y: auto; padding: 0 16px 16px; overscroll-behavior: contain; }
+.cpop-scroll { flex: 1; overflow-y: auto; padding: 0 0 16px; overscroll-behavior: contain; }
+.cpop-sec-wrap { padding: 0 16px 10px; content-visibility: auto; }
 .cpop-scroll-in { will-change: transform; }
-.cpop-sec { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 0 -16px; padding: 12px 18px 8px; font-size: 13px; color: var(--text-dim);
+.cpop-sec { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 0 -16px; padding: 6px 18px 8px; font-size: 13px; color: var(--text-dim);
   background: color-mix(in srgb, var(--bg-panel) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%); }
 .cpop-sec b { color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .cpop-sec-sub { white-space: nowrap; }
@@ -12214,6 +12218,7 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
 .cpop-act:hover { background: var(--bg-active); color: var(--text); }
 .cpop-empty { padding: 48px 0; text-align: center; font-size: 14px; color: var(--text-dim); }
 .cpop-empty-guide { max-width: 360px; margin: 40px auto; }
+.cpop-anim > .pane-skeleton, .cpop-anim > .cpop-empty { margin: 0 16px; }
 .cpop-foot { display: flex; align-items: center; gap: 16px; height: 34px; padding: 0 16px; border-top: 1px solid var(--glass-line); font-size: 12px; color: var(--text-dim); flex-shrink: 0; white-space: nowrap; overflow: hidden; }
 .cpop-foot kbd { padding: 0 4px; border: 1px solid var(--glass-line); border-radius: 3px; font-family: var(--font-mono); font-size: 11px; }
 .request-bar.cpop-flash { animation: cpopFlash 0.75s ease-out; }
@@ -12256,11 +12261,10 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
   .cpop-card.sel:hover { box-shadow: inset 3px 0 0 var(--accent), 0 10px 24px rgba(0, 0, 0, 0.25); }
   .cpop-card:active { transform: scale(0.97); transition-duration: 0.08s; }
   .cpop-acts { transition: opacity 0.15s ease; }
-  /* fill 用 backwards：入场结束后释放 transform，否则会压住悬停的上浮效果 */
-  .cpop-anim-stagger .cpop-card { animation: cpopCardIn 0.5s var(--ease-spring) backwards; animation-delay: calc(var(--i, 0) * 16ms); }
-  .cpop-anim-stagger .cpop-sec { animation: cpopFade 0.3s ease-out backwards; animation-delay: calc(var(--i, 0) * 16ms); }
-  .cpop-anim-fade .cpop-card, .cpop-anim-fade .cpop-sec { animation: cpopFade 0.2s ease-out backwards; }
-  .cpop-anim-stagger .cpop-card.flash, .cpop-anim-fade .cpop-card.flash { animation: cpopCardIn 0.5s var(--ease-spring) backwards, cpopCardFlash 1.3s ease-out 0.25s; }
+  /* 只给前 9 张卡片（.lead）播入场，交错 16ms；fill 用 backwards：结束后释放 transform，不压住悬停上浮 */
+  .cpop-anim-stagger .cpop-card.lead { animation: cpopCardIn 0.42s var(--ease-spring) backwards; animation-delay: calc(var(--i, 0) * 16ms); }
+  .cpop-anim-stagger .cpop-sec.lead { animation: cpopFade 0.24s ease-out backwards; animation-delay: calc(var(--i, 0) * 16ms); }
+  .cpop-anim-stagger .cpop-card.lead.flash { animation: cpopCardIn 0.42s var(--ease-spring) backwards, cpopCardFlash 1.3s ease-out 0.2s; }
   .cpop-scroll-in { transition: transform 0.5s var(--ease-spring); }
   .cpop-dot.pulse { animation: cpopPulse 1s ease-out 2; }
   .cpop-ring { animation: cpopSpin 0.8s linear infinite; }
@@ -12271,3 +12275,11 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
 @keyframes cpopFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes cpopPulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 75%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
 @keyframes cpopSpin { to { transform: rotate(360deg); } }
+
+/* ==== 没有 GPU 合成时（<html data-gpu="off">）：关掉背景模糊等重效果 ==== */
+:root[data-gpu='off'] * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+:root[data-gpu='off'] .cpop { background: var(--bg-panel); }
+:root[data-gpu='off'] .cpop-sec { background: var(--bg-panel); }
+:root[data-gpu='off'] .cpop-card { background: var(--bg-elevated); }
+:root[data-gpu='off'] .toast { background: var(--bg-elevated); }
+:root[data-gpu='off'] .cpop:not(.parked) { will-change: auto; }
