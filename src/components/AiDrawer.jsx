@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { JbIcon } from './Icons.jsx';
 import { splitAiText } from '../utils/aiContext.js';
@@ -19,9 +19,38 @@ import { splitAiText } from '../utils/aiContext.js';
  * @param {string}   [copyLabel]    复制按钮文案
  * @param {ReactNode} [top]         标题下方的固定区域（如提问输入框）
  * @param {ReactNode} [footer]      结果下方的附加区域（如本地执行结果）
+ * @param {function}  [onDismiss]   传入后：在抽屉外按下鼠标或按 Esc 时调用（只收起，不清空状态）。
+ *                                  带 data-ai-trigger 的元素（打开抽屉的按钮）不算外部，避免收起后又被按钮重新打开。
  */
-export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, applyLabel = '应用', renderResult, copyText, copyLabel = '复制', top, footer }) {
+export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, applyLabel = '应用', renderResult, copyText, copyLabel = '复制', top, footer, onDismiss }) {
   const [copied, setCopied] = useState(false);
+  const rootRef = useRef(null);
+  const dismissRef = useRef(onDismiss);
+  dismissRef.current = onDismiss;
+  const enableDismiss = !!onDismiss;
+
+  useEffect(() => {
+    if (!enableDismiss) return undefined;
+    const onDown = (e) => {
+      const t = e.target;
+      if (!(t instanceof Element) || !t.isConnected) return;
+      if (rootRef.current && rootRef.current.contains(t)) return;
+      if (t.closest('[data-ai-trigger]')) return;
+      // 弹窗 / 右键菜单等浮层里的操作不算点外部
+      if (t.closest('.modal-overlay, .context-menu, .toast, [role="dialog"], [role="menu"]')) return;
+      if (dismissRef.current) dismissRef.current();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && dismissRef.current) dismissRef.current();
+    };
+    // 捕获阶段监听：内部有 stopPropagation 的区域（编辑器等）也能收起
+    document.addEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [enableDismiss]);
   const { status, text, result, error } = task;
   const { prose } = splitAiText(text);
   const running = status === 'running';
@@ -38,6 +67,7 @@ export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, 
 
   return (
     <motion.aside
+      ref={rootRef}
       className="ai-drawer"
       initial={{ x: 24, opacity: 0 }}
       animate={{ x: 0, opacity: 1 }}

@@ -168,6 +168,7 @@ export default function AiResponseQuery({ response }) {
     <>
       <button
         className={`icon-btn ai-query-btn${open ? ' on' : ''}`}
+        data-ai-trigger
         title={jsonLike ? '用自然语言查询响应（模型只生成表达式，在本地执行）' : '仅支持 JSON 响应'}
         disabled={!jsonLike}
         onClick={() => setOpen((v) => !v)}
@@ -180,6 +181,7 @@ export default function AiResponseQuery({ response }) {
             task={task}
             title="AI 查询响应"
             onClose={() => { task.reset(); setOpen(false); }}
+            onDismiss={() => setOpen(false)}
             renderResult={(r) => (
               <div className="aiq-plan">返回类型：{TYPE_LABEL[r.returns] || r.returns || '-'}{r.explain ? ` · ${r.explain}` : ''}</div>
             )}
