@@ -81,6 +81,8 @@ export function normalizeSettings(s) {
     trayMode: settings.trayMode === true,
     jsonExplorer: settings.jsonExplorer === true,
     zoomLevel: [75, 100, 125, 150].includes(settings.zoomLevel) ? settings.zoomLevel : 100,
+    // 集合树行高：compact 24px（默认）/ standard 28px
+    treeDensity: settings.treeDensity === 'standard' ? 'standard' : 'compact',
     proxy: typeof settings.proxy === 'string' ? settings.proxy : '',
     // 可拖拽布局：侧栏宽度 / 请求响应分栏比例
     sidebarWidth: clampNum(settings.sidebarWidth, 200, 420, 264),

@@ -49,6 +49,7 @@ import diceSvg from '@jetbrains/icons/dice.svg?raw';
 import compareSvg from '@jetbrains/icons/compare.svg?raw';
 import lockSvg from '@jetbrains/icons/lock.svg?raw';
 import collapseSvg from '@jetbrains/icons/collapse.svg?raw';
+import collapseAllSvg from '@jetbrains/icons/collapse-all.svg?raw';
 import locateSvg from '@jetbrains/icons/locate.svg?raw';
 import moreOptionsSvg from '@jetbrains/icons/more-options.svg?raw';
 import doubleChevronRightSvg from '@jetbrains/icons/double-chevron-right.svg?raw';
@@ -104,6 +105,7 @@ export const ICONS = {
   compare: compareSvg,
   lock: lockSvg,
   collapse: collapseSvg,
+  'collapse-all': collapseAllSvg,
   locate: locateSvg,
   'more-options': moreOptionsSvg,
   'double-chevron-right': doubleChevronRightSvg

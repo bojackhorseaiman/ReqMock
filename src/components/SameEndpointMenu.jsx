@@ -3,6 +3,9 @@ import { JbIcon } from './Icons.jsx';
 import { nameFromUrl } from '../utils/collectionUtil.js';
 import { splitUrl } from '../utils/endpointUtil.js';
 
+// 集合树 ×N 发来的展开信号：每个 tick 只响应一次（组件随请求切换会重新挂载）
+let handledSignalTick = 0;
+
 const displayName = (r) => (r.name && r.name !== '未命名请求' ? r.name : nameFromUrl(r.url));
 const hostOf = (url) => splitUrl(url).host || '';
 
@@ -26,7 +29,7 @@ function fmtTime(t) {
  * @param {function} [onRunAll]       () => void  批量运行同接口全部已保存请求
  * @param {function} [onBatchEdit]    () => void  批量修改同接口请求（域名 / 参数）
  */
-export default function SameEndpointMenu({ items, current, lastSendOf, hasResponse, onOpen, onCompare, onRunAll, onBatchEdit }) {
+export default function SameEndpointMenu({ items, current, lastSendOf, hasResponse, onOpen, onCompare, onRunAll, onBatchEdit, openSignal }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const wrapRef = useRef(null);
@@ -42,6 +45,13 @@ export default function SameEndpointMenu({ items, current, lastSendOf, hasRespon
 
   // 切换请求时收起
   useEffect(() => { setOpen(false); setQ(''); }, [current && current.id]);
+
+  // 集合树点 ×N：打开对应请求后自动展开列表（放在「切换请求时收起」之后执行）
+  useEffect(() => {
+    if (!openSignal || !current || openSignal.reqId !== current.id || openSignal.tick <= handledSignalTick) return;
+    handledSignalTick = openSignal.tick;
+    setOpen(true);
+  }, [openSignal, current && current.id]);
 
   const list = items || [];
   const selfSaved = list.some((x) => x.req.id === (current && current.id));

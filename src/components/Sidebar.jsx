@@ -40,6 +40,17 @@ export default function Sidebar(props) {
   // 集合树搜索关键字 + 环境面板拖拽高亮状态
   const [colFilter, setColFilter] = useState('');
   const [envDragOver, setEnvDragOver] = useState(false);
+  // 集合面板：全部折叠信号 + 标题栏 ⋯ 菜单（导入 / 导出）
+  const [collapseTick, setCollapseTick] = useState(0);
+  const [colMenu, setColMenu] = useState(null); // { left, top }
+  useEffect(() => {
+    if (!colMenu) return undefined;
+    const close = () => setColMenu(null);
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('click', close);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', onKey); };
+  }, [colMenu]);
   // 「在集合中定位当前请求」的定位信号由 App 统一发出（右侧工具条与集合面板标题栏共用同一入口），
   // 这里只负责收尾：搜索过滤会隐藏目标行，定位前先清空它。
   const revealTick = (reveal && reveal.tick) || 0;
@@ -153,10 +164,24 @@ export default function Sidebar(props) {
             {activity === 'collections' && (
               <span className="panel-actions">
                 <button className="panel-action" title="在集合中定位当前请求" onClick={onRevealRequest}><JbIcon name="locate" size={14} /></button>
+                <button className="panel-action" title="全部折叠" onClick={() => setCollapseTick((n) => n + 1)}><JbIcon name="collapse-all" size={14} /></button>
                 <button className="panel-action" title="新建请求" onClick={onNewRequest}><JbIcon name="add" size={14} /></button>
                 <button className="panel-action" title="新建集合" onClick={onNewCollection}><JbIcon name="folder" size={14} /></button>
-                <button className="panel-action" title="从 JSON 文件导入（支持 ReqMock / Reqable / Postman / Hoppscotch / OpenAPI / Insomnia / HAR）" onClick={onImport}><JbIcon name="import" size={14} /></button>
-                <button className="panel-action" title="导出全部集合与环境" onClick={onExportAll}><JbIcon name="export" size={14} /></button>
+                <button
+                  className="panel-action"
+                  title="导入 / 导出"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setColMenu((m) => (m ? null : { left: Math.max(4, r.right - 190), top: r.bottom + 4 }));
+                  }}
+                ><JbIcon name="more-options" size={14} /></button>
+                {colMenu && (
+                  <div className="context-menu" style={{ left: colMenu.left, top: colMenu.top, minWidth: 190 }} onClick={(e) => e.stopPropagation()}>
+                    <div className="context-menu-item" title="支持 ReqMock / Reqable / Postman / Hoppscotch / OpenAPI / Insomnia / HAR" onClick={() => { setColMenu(null); onImport(); }}>导入…</div>
+                    <div className="context-menu-item" onClick={() => { setColMenu(null); onExportAll(); }}>导出全部集合与环境…</div>
+                  </div>
+                )}
               </span>
             )}
             <span className="panel-collapse" title="折叠面板" onClick={() => onActivity(activity)}>«</span>
@@ -177,7 +202,7 @@ export default function Sidebar(props) {
                     onChange={(e) => setColFilter(e.target.value)}
                   />
                 </div>
-                <CollectionTree {...props} filter={colFilter} reveal={reveal} />
+                <CollectionTree {...props} filter={colFilter} reveal={reveal} collapseTick={collapseTick} />
               </>
             )}
 

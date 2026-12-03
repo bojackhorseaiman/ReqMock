@@ -1,5 +1,6 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { countRequests, findRequestAncestorIds } from '../utils/collectionUtil.js';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { countRequests, findRequestAncestorIds, nameFromUrl } from '../utils/collectionUtil.js';
+import { uriKey } from '../utils/endpointUtil.js';
 import { JbIcon } from './Icons.jsx';
 
 // 拖拽自定义 MIME：与文件拖入导入（Files）区分，仅树内移动响应
@@ -29,36 +30,89 @@ function getDropZoneHalf(e, el) {
   return y < rect.height * 0.5 ? 'before' : 'after';
 }
 
+// 展开状态持久化（界面状态，不进数据文件）：{ [nodeId]: bool }，没记录时集合默认展开、文件夹默认折叠
+const OPEN_KEY = 'reqmock.tree.open.v1';
+function loadOpenMap() {
+  try {
+    const v = JSON.parse(localStorage.getItem(OPEN_KEY) || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch (e) { return {}; }
+}
+
+const METHOD_SHORT = { DELETE: 'DEL', OPTIONS: 'OPT' };
+const displayName = (r) => (r.name && r.name !== '未命名请求' ? r.name : nameFromUrl(r.url));
+/** URL 不以 {{变量}} 开头 = 写死了域名，切换环境不起作用 */
+const isHardHost = (url) => { const u = String(url || '').trim(); return !!u && !u.startsWith('{{'); };
+const okStatus = (s) => typeof s === 'number' && s < 400;
+
+function splitForTip(url) {
+  const m = String(url || '').trim().match(/^([a-zA-Z][\w+.-]*:\/\/)?([^/?#]*)([^?#]*)(.*)$/);
+  if (!m) return { host: '', path: url || '', hasQuery: false };
+  return { host: (m[1] || '') + m[2], path: m[3] || '/', hasQuery: !!m[4] };
+}
+
+function relTime(iso) {
+  const t = Date.parse(iso);
+  if (!t) return '';
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return '刚刚';
+  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
+  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} 天前`;
+  return new Date(t).toLocaleDateString();
+}
+
 /**
  * 集合树：集合 > 嵌套文件夹 > 请求，支持按关键字过滤（filter）
- * 过滤范围：集合/文件夹名称、请求名称、请求 URL、请求方法（GET/POST 等）
- * 支持拖拽排序：请求之间排序、文件夹之间排序、请求拖入/拖出文件夹、悬停自动展开
+ * - 过滤范围：集合/文件夹名称、请求名称、请求 URL、请求方法（GET/POST 等）
+ * - 拖拽排序：请求之间、文件夹之间、请求拖入/拖出文件夹、悬停自动展开
+ * - 行尾信息：同接口条数（点开同接口列表）/ 写死域名标记 / 最近一次发送状态；悬停显示路径与状态
+ * - 悬停只露「运行/发送」和「⋯」，其余操作在 ⋯ 与右键菜单里
+ * - 置顶区：右键「置顶」的请求固定在最上方；展开状态重启后保留
  */
 export default function CollectionTree(props) {
   const { collections, filter, onNewRequest, onNewCollection, onImport,
     onRenameNode, onDeleteCollection, onDeleteFolder, onDeleteRequest,
     onExportCollection, onAddFolder, onDuplicateNode, onDuplicateRequest,
-    onCopyAsCurl, onMoveToNode, onBatchEditNode
+    onCopyAsCurl, onMoveToNode, onBatchEditNode, onOpenRunner, onCollectionSettings,
+    onOpenRequest, onMoveRequest, onMoveFolder, activeRequestId, settings,
+    openRequestIds, lastSendMap, pinnedIds, onTogglePin, onSendRequest, onOpenSameEndpoint,
+    collapseTick
   } = props;
   const q = (filter || '').trim().toLowerCase();
   const shown = q ? collections.map((c) => filterNode(c, q)).filter(Boolean) : collections;
 
+  // ===== 展开状态 =====
+  const [openMap, setOpenMap] = useState(loadOpenMap);
+  useEffect(() => {
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(openMap)); } catch (e) { /* 存不下就只在本次会话生效 */ }
+  }, [openMap]);
+  const setNodeOpen = useCallback((id, v) => setOpenMap((m) => (m[id] === v ? m : { ...m, [id]: v })), []);
+  const isNodeOpen = (id, isCol) => (q ? true : (openMap[id] ?? isCol));
+
+  // 标题栏「全部折叠」：折叠所有文件夹，集合保持展开
+  useEffect(() => {
+    if (!collapseTick) return;
+    const next = {};
+    const walk = (node, isCol) => { next[node.id] = isCol; (node.folders || []).forEach((f) => walk(f, false)); };
+    collections.forEach((c) => walk(c, true));
+    setOpenMap(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collapseTick]);
+
   // ===== 定位当前请求：reveal = { reqId, tick }，tick 递增即触发一次定位 =====
-  // 被强制展开过的祖先记在这里，定位后保持展开状态（不随下次定位收回，避免树来回跳）
-  const [forceOpenIds, setForceOpenIds] = useState(() => new Set());
   const revealTick = props.reveal && props.reveal.tick;
   useEffect(() => {
     const reqId = props.reveal && props.reveal.reqId;
     if (!reqId || !revealTick) return;
     const ids = findRequestAncestorIds(collections, reqId);
     if (!ids) return; // 未保存到集合：由按钮侧提示，这里不动树
-    setForceOpenIds((prev) => {
-      const next = new Set(prev);
-      ids.forEach((id) => next.add(id));
+    setOpenMap((m) => {
+      const next = { ...m };
+      ids.forEach((id) => { next[id] = true; });
       return next;
     });
-    // 目标行要等父级展开（经典模式）或聚合组重开之后才会渲染出来，
-    // 所以找不到行就重试几次，避免刚展开面板/刚切到集合面板时定位落空
+    // 目标行要等父级展开之后才会渲染出来，找不到行就重试几次
     let cancelled = false;
     let timer = null;
     let tries = 0;
@@ -81,14 +135,64 @@ export default function CollectionTree(props) {
     };
     timer = setTimeout(locate, 60);
     return () => { cancelled = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revealTick]);
 
-  // ===== 右键上下文菜单状态 =====
-  const [ctxMenu, setCtxMenu] = useState(null); // { x, y, nodeType, nodeId, nodeName, collectionId }
+  // ===== 行尾信息 =====
+  const sameCount = useMemo(() => {
+    const m = new Map();
+    const walk = (n) => {
+      (n.requests || []).forEach((r) => { const k = uriKey(r); m.set(k, (m.get(k) || 0) + 1); });
+      (n.folders || []).forEach(walk);
+    };
+    collections.forEach(walk);
+    return m;
+  }, [collections]);
+  // 请求 id → { req, parentName }（置顶区与菜单「发送」用）
+  const reqIndex = useMemo(() => {
+    const m = new Map();
+    const walk = (n) => {
+      (n.requests || []).forEach((r) => m.set(r.id, { req: r, parentName: n.name }));
+      (n.folders || []).forEach(walk);
+    };
+    collections.forEach(walk);
+    return m;
+  }, [collections]);
+  const hot = useMemo(
+    () => new Set((activeRequestId && findRequestAncestorIds(collections, activeRequestId)) || []),
+    [collections, activeRequestId]
+  );
+  const inTabSet = useMemo(() => new Set(openRequestIds || []), [openRequestIds]);
+  const pinnedSet = useMemo(() => new Set(pinnedIds || []), [pinnedIds]);
+  const rowInfo = (req) => {
+    const last = lastSendMap ? lastSendMap.get(req.id) : null;
+    return {
+      same: sameCount.get(uriKey(req)) || 1,
+      hard: isHardHost(req.url),
+      last: last || null,
+      inTab: inTabSet.has(req.id),
+      pinned: pinnedSet.has(req.id)
+    };
+  };
 
+  // ===== 悬停提示 =====
+  const [tip, setTip] = useState(null); // { x, y, req, info }
+  const tipTimer = useRef(null);
+  const hideTip = useCallback(() => { clearTimeout(tipTimer.current); setTip(null); }, []);
+  const showTip = useCallback((el, req, info) => {
+    clearTimeout(tipTimer.current);
+    tipTimer.current = setTimeout(() => {
+      if (!el.isConnected) return;
+      const r = el.getBoundingClientRect();
+      setTip({ x: r.right + 8, y: r.top, req, info });
+    }, 450);
+  }, []);
+  useEffect(() => () => clearTimeout(tipTimer.current), []);
+
+  // ===== 右键 / ⋯ 菜单 =====
+  const [ctxMenu, setCtxMenu] = useState(null); // { x, y, nodeType, nodeId, nodeName, pinned }
   const closeCtxMenu = useCallback(() => setCtxMenu(null), []);
 
-  // 点击外部关闭
   useEffect(() => {
     if (!ctxMenu) return;
     const handler = () => closeCtxMenu();
@@ -100,7 +204,6 @@ export default function CollectionTree(props) {
     };
   }, [ctxMenu, closeCtxMenu]);
 
-  // Escape 关闭
   useEffect(() => {
     if (!ctxMenu) return;
     const handler = (e) => { if (e.key === 'Escape') closeCtxMenu(); };
@@ -108,63 +211,64 @@ export default function CollectionTree(props) {
     return () => document.removeEventListener('keydown', handler);
   }, [ctxMenu, closeCtxMenu]);
 
-  const handleContextMenu = useCallback((e, nodeType, nodeId, nodeName, collectionId) => {
+  const handleContextMenu = useCallback((e, nodeType, nodeId, nodeName) => {
     e.preventDefault();
     e.stopPropagation();
-    setCtxMenu({ x: e.clientX, y: e.clientY, nodeType, nodeId, nodeName, collectionId });
-  }, []);
+    hideTip();
+    setCtxMenu({ x: e.clientX, y: e.clientY, nodeType, nodeId, nodeName, pinned: pinnedSet.has(nodeId) });
+  }, [hideTip, pinnedSet]);
 
-  // 菜单操作处理
-  const handleMenuAction = useCallback((action) => {
+  /** 行内 ⋯ 按钮：菜单贴在按钮下方 */
+  const openMenuAt = useCallback((e, nodeType, nodeId, nodeName) => {
+    e.preventDefault();
+    e.stopPropagation();
+    hideTip();
+    const r = e.currentTarget.getBoundingClientRect();
+    setCtxMenu({ x: r.left, y: r.bottom + 2, nodeType, nodeId, nodeName, pinned: pinnedSet.has(nodeId) });
+  }, [hideTip, pinnedSet]);
+
+  const handleMenuAction = (action) => {
     if (!ctxMenu) return;
-    const { nodeType, nodeId, nodeName, collectionId } = ctxMenu;
+    const { nodeId, nodeName } = ctxMenu;
     closeCtxMenu();
+    const hit = reqIndex.get(nodeId);
     switch (action) {
-      case 'newRequest':
-        if (onNewRequest) onNewRequest(nodeId);
-        break;
+      case 'send': if (hit && onSendRequest) onSendRequest(hit.req); break;
+      case 'togglePin': if (onTogglePin) onTogglePin(nodeId); break;
+      case 'run': if (onOpenRunner) onOpenRunner(nodeId); break;
+      case 'settings': if (onCollectionSettings) onCollectionSettings(nodeId); break;
+      case 'newRequest': if (onNewRequest) onNewRequest(nodeId); break;
       case 'newFolder':
-      case 'newSubFolder':
-        if (onAddFolder) onAddFolder(nodeId);
-        break;
-      case 'rename':
-        if (onRenameNode) onRenameNode(nodeId, nodeName);
-        break;
-      case 'duplicate':
-        if (onDuplicateNode) onDuplicateNode(nodeId);
-        break;
+      case 'newSubFolder': if (onAddFolder) onAddFolder(nodeId); break;
+      case 'rename': if (onRenameNode) onRenameNode(nodeId, nodeName); break;
+      case 'duplicate': if (onDuplicateNode) onDuplicateNode(nodeId); break;
       case 'duplicateRequest':
         if (onDuplicateRequest) onDuplicateRequest(nodeId);
         else if (onDuplicateNode) onDuplicateNode(nodeId);
         break;
-      case 'copyAsCurl':
-        if (onCopyAsCurl) onCopyAsCurl(nodeId);
-        break;
-      case 'exportCollection':
-        if (onExportCollection) onExportCollection(nodeId);
-        break;
-      case 'moveTo':
-        if (onMoveToNode) onMoveToNode(nodeId);
-        break;
-      case 'batchEdit':
-        if (onBatchEditNode) onBatchEditNode(nodeId);
-        break;
-      case 'deleteCollection':
-        if (onDeleteCollection) onDeleteCollection(nodeId);
-        break;
-      case 'deleteFolder':
-        if (onDeleteFolder) onDeleteFolder(nodeId);
-        break;
-      case 'deleteRequest':
-        if (onDeleteRequest) onDeleteRequest(nodeId);
-        break;
-      default:
-        break;
+      case 'copyAsCurl': if (onCopyAsCurl) onCopyAsCurl(nodeId); break;
+      case 'exportCollection': if (onExportCollection) onExportCollection(nodeId); break;
+      case 'moveTo': if (onMoveToNode) onMoveToNode(nodeId); break;
+      case 'batchEdit': if (onBatchEditNode) onBatchEditNode(nodeId); break;
+      case 'deleteCollection': if (onDeleteCollection) onDeleteCollection(nodeId); break;
+      case 'deleteFolder': if (onDeleteFolder) onDeleteFolder(nodeId); break;
+      case 'deleteRequest': if (onDeleteRequest) onDeleteRequest(nodeId); break;
+      default: break;
     }
-  }, [ctxMenu, closeCtxMenu, onNewRequest, onAddFolder, onRenameNode, onDuplicateNode, onDuplicateRequest, onCopyAsCurl, onExportCollection, onMoveToNode, onBatchEditNode, onDeleteCollection, onDeleteFolder, onDeleteRequest]);
+  };
+
+  // 传给各层节点的共享上下文
+  const t = {
+    q, hot, isNodeOpen, setNodeOpen, rowInfo, showTip, hideTip, openMenuAt,
+    onContextMenu: handleContextMenu, activeRequestId,
+    onOpenRequest, onMoveRequest, onMoveFolder, onOpenRunner, onSendRequest, onOpenSameEndpoint
+  };
+
+  const pinnedRows = !q ? (pinnedIds || []).map((id) => reqIndex.get(id)).filter(Boolean) : [];
+  const density = settings && settings.treeDensity === 'standard' ? ' tree-standard' : '';
 
   return (
-    <div className="collection-tree">
+    <div className={`collection-tree tv2${density}`} onWheel={hideTip}>
       {/* 导入解析中：先给骨架，避免大集合阻塞主线程时被误认为卡死（也防止重复点导入） */}
       {props.importing && (
         <div className="pane-skeleton" aria-busy="true" aria-label="正在解析导入的集合">
@@ -181,12 +285,23 @@ export default function CollectionTree(props) {
         </div>
       )}
       {!props.importing && q && collections.length > 0 && shown.length === 0 && <div className="empty-hint">无匹配结果</div>}
+
+      {!props.importing && pinnedRows.length > 0 && (
+        <>
+          <div className="tree-sec"><JbIcon name="pin" size={10} />置顶</div>
+          {pinnedRows.map(({ req, parentName }) => (
+            <RequestRow key={'pin-' + req.id} t={t} req={req} pinnedRow parentName={parentName} />
+          ))}
+          <div className="tree-sec">集合</div>
+        </>
+      )}
+
       {!props.importing && shown.map((col) => (
-        <CollectionNode key={col.id} {...props} collection={col} forceOpen={!!q} forceOpenIds={forceOpenIds} onContextMenu={handleContextMenu} />
+        <CollectionNode key={col.id} t={t} collection={col} />
       ))}
 
-      {/* 右键上下文菜单 */}
-      {ctxMenu && <ContextMenu ctxMenu={ctxMenu} onAction={handleMenuAction} onClose={closeCtxMenu} />}
+      {ctxMenu && <ContextMenu ctxMenu={ctxMenu} onAction={handleMenuAction} />}
+      {tip && <TreeTip tip={tip} />}
     </div>
   );
 }
@@ -204,115 +319,87 @@ function filterNode(node, q) {
   return { ...node, folders, requests };
 }
 
-function CollectionNode(props) {
-  const { collection, forceOpen, forceOpenIds, onCollectionSettings, onExportCollection, onDeleteCollection, onAddFolder, onOpenRunner, onMoveRequest, onMoveFolder, onContextMenu } = props;
-  const [open, setOpen] = useState(true);
+/** 缩进引导线：每层一条竖线，当前请求所在那一路高亮 */
+function Guides({ ids, hot }) {
+  return ids.map((id) => <span key={id} className={`tree-guide${hot.has(id) ? ' hot' : ''}`} />);
+}
+
+const dropCls = (z) => (z === 'into' ? ' drop-into' : z === 'before' ? ' drop-before' : z === 'after' ? ' drop-after' : '');
+
+function CollectionNode({ t, collection }) {
   const [dropState, setDropState] = useState(null); // 'into' | 'before' | 'after'
   const rowRef = useRef(null);
   const expandTimer = useRef(null);
-  const isOpen = open || forceOpen;
-
-  // 定位时把本节点自身展开态打开（一次性），之后仍可正常手动折叠
-  useEffect(() => {
-    if (forceOpenIds && forceOpenIds.has(collection.id)) setOpen(true);
-  }, [forceOpenIds]);
-
+  const isOpen = t.isNodeOpen(collection.id, true);
   const clearExpand = () => { if (expandTimer.current) { clearTimeout(expandTimer.current); expandTimer.current = null; } };
 
   return (
     <div className="tree-collection">
       <div
         ref={rowRef}
-        className={`tree-row tree-collection-row${dropState === 'into' ? ' drop-into' : ''}${dropState === 'before' ? ' drop-before' : ''}${dropState === 'after' ? ' drop-after' : ''}`}
-        onClick={() => setOpen(!open)}
-        onContextMenu={(e) => {
-          if (onContextMenu) onContextMenu(e, 'collection', collection.id, collection.name, collection.id);
-        }}
+        className={`tree-row tree-collection-row${dropCls(dropState)}`}
+        onClick={() => t.setNodeOpen(collection.id, !isOpen)}
+        onContextMenu={(e) => t.onContextMenu(e, 'collection', collection.id, collection.name)}
         onDragOver={(e) => {
           if (!hasTreeDrag(e)) return;
           e.preventDefault(); e.stopPropagation();
           // 文件夹拖拽可以有 before/after/into；请求拖拽只有 into
-          if (hasFolderDrag(e)) {
-            setDropState(getDropZone(e, rowRef.current));
-          } else {
-            setDropState('into');
-          }
-          // 悬停 >500ms 自动展开
+          setDropState(hasFolderDrag(e) ? getDropZone(e, rowRef.current) : 'into');
           if (!isOpen && !expandTimer.current) {
-            expandTimer.current = setTimeout(() => { setOpen(true); expandTimer.current = null; }, 500);
+            expandTimer.current = setTimeout(() => { t.setNodeOpen(collection.id, true); expandTimer.current = null; }, 500);
           }
         }}
         onDragLeave={(e) => {
-          // 只在真正离开时清除（避免子元素触发）
-          if (rowRef.current && !rowRef.current.contains(e.relatedTarget)) {
-            setDropState(null); clearExpand();
-          }
+          if (rowRef.current && !rowRef.current.contains(e.relatedTarget)) { setDropState(null); clearExpand(); }
         }}
         onDrop={(e) => {
           if (!hasTreeDrag(e)) return;
           e.preventDefault(); e.stopPropagation();
-          const zone = dropState;
           setDropState(null); clearExpand();
           if (hasReqDrag(e)) {
             const id = e.dataTransfer.getData(DRAG_MIME_REQUEST);
-            if (id && onMoveRequest) onMoveRequest(id, collection.id);
+            if (id && t.onMoveRequest) t.onMoveRequest(id, collection.id);
           } else if (hasFolderDrag(e)) {
             const id = e.dataTransfer.getData(DRAG_MIME_FOLDER);
-            if (id && id !== collection.id && onMoveFolder) {
-              // 文件夹拖到集合行上 -> 移入该集合
-              onMoveFolder(id, collection.id);
-            }
+            if (id && id !== collection.id && t.onMoveFolder) t.onMoveFolder(id, collection.id);
           }
         }}
       >
-        <JbIcon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} className="tree-arrow" />
+        <span className="tree-chev"><JbIcon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} /></span>
         <span className="item-name" title={collection.doc || collection.name}>{collection.name}</span>
         <span className="tree-count">{countRequests(collection)}</span>
         <span className="tree-actions" onClick={(e) => e.stopPropagation()}>
-          <span className="tree-action" title="批量运行（Collection Runner）" onClick={() => onOpenRunner(collection.id)}><JbIcon name="play" size={14} /></span>
-          <span className="tree-action" title="新建文件夹" onClick={() => onAddFolder(collection.id)}><JbIcon name="add" size={14} /></span>
-          <span className="tree-action" title="设置" onClick={() => onCollectionSettings(collection.id)}><JbIcon name="settings" size={14} /></span>
-          <span className="tree-action" title="导出该集合" onClick={() => onExportCollection(collection.id)}><JbIcon name="export" size={14} /></span>
-          <span className="tree-action tree-action-danger" title="删除集合" onClick={() => onDeleteCollection(collection.id)}><JbIcon name="trash" size={14} /></span>
+          <span className="tree-act" title="运行全部（批量运行）" onClick={() => t.onOpenRunner(collection.id)}><JbIcon name="play" size={12} /></span>
+          <span className="tree-act" title="更多操作" onClick={(e) => t.openMenuAt(e, 'collection', collection.id, collection.name)}><JbIcon name="more-options" size={14} /></span>
         </span>
       </div>
       {isOpen && (
         <div className="tree-children">
-          <NodeBody {...props} node={collection} depth={1} />
+          <NodeBody t={t} node={collection} guides={[]} />
         </div>
       )}
     </div>
   );
 }
 
-function FolderNode(props) {
-  const { folder, node: parentNode, depth, forceOpen, forceOpenIds, onAddFolder, onRenameNode, onDeleteFolder, onOpenRunner, onMoveRequest, onMoveFolder, onContextMenu } = props;
-  const [open, setOpen] = useState(false);
+function FolderNode({ t, folder, parentNode, guides }) {
   const [dropState, setDropState] = useState(null); // 'into' | 'before' | 'after'
   const [dragging, setDragging] = useState(false);
   const rowRef = useRef(null);
   const expandTimer = useRef(null);
-  const isOpen = open || forceOpen;
-
-  // 定位时把本文件夹自身展开态打开（一次性），之后仍可正常手动折叠
-  useEffect(() => {
-    if (forceOpenIds && forceOpenIds.has(folder.id)) setOpen(true);
-  }, [forceOpenIds]);
-
+  const isOpen = t.isNodeOpen(folder.id, false);
   const clearExpand = () => { if (expandTimer.current) { clearTimeout(expandTimer.current); expandTimer.current = null; } };
 
   return (
     <div className={`tree-folder${dragging ? ' dragging' : ''}`}>
       <div
         ref={rowRef}
-        className={`tree-row tree-folder-row${dropState === 'into' ? ' drop-into' : ''}${dropState === 'before' ? ' drop-before' : ''}${dropState === 'after' ? ' drop-after' : ''}`}
-        style={{ paddingLeft: depth * 14 }}
-        onClick={() => setOpen(!open)}
+        className={`tree-row tree-folder-row${isOpen ? ' open' : ''}${dropCls(dropState)}`}
+        onClick={() => t.setNodeOpen(folder.id, !isOpen)}
         draggable
-        onContextMenu={(e) => {
-          if (onContextMenu) onContextMenu(e, 'folder', folder.id, folder.name, null);
-        }}
+        onContextMenu={(e) => t.onContextMenu(e, 'folder', folder.id, folder.name)}
         onDragStart={(e) => {
+          t.hideTip();
           e.dataTransfer.setData(DRAG_MIME_FOLDER, folder.id);
           e.dataTransfer.effectAllowed = 'move';
           // 延迟设置 dragging 状态避免立即隐藏影响拖拽预览
@@ -326,204 +413,222 @@ function FolderNode(props) {
           setDropState(zone);
           // 悬停中间区域 >500ms 自动展开
           if (zone === 'into' && !isOpen && !expandTimer.current) {
-            expandTimer.current = setTimeout(() => { setOpen(true); expandTimer.current = null; }, 500);
+            expandTimer.current = setTimeout(() => { t.setNodeOpen(folder.id, true); expandTimer.current = null; }, 500);
           }
           if (zone !== 'into') clearExpand();
         }}
         onDragLeave={(e) => {
-          if (rowRef.current && !rowRef.current.contains(e.relatedTarget)) {
-            setDropState(null); clearExpand();
-          }
+          if (rowRef.current && !rowRef.current.contains(e.relatedTarget)) { setDropState(null); clearExpand(); }
         }}
         onDrop={(e) => {
           if (!hasTreeDrag(e)) return;
           e.preventDefault(); e.stopPropagation();
           const zone = dropState;
           setDropState(null); clearExpand();
-
           if (hasReqDrag(e)) {
+            // 请求拖到文件夹行上（任意位置）都视为移入该文件夹末尾
             const id = e.dataTransfer.getData(DRAG_MIME_REQUEST);
-            if (!id || !onMoveRequest) return;
-            if (zone === 'into') {
-              // 移入文件夹末尾
-              onMoveRequest(id, folder.id);
-            } else if (zone === 'before') {
-              // 插入到该文件夹的父节点中，该文件夹位置之前（作为同级请求）
-              // 这种情况比较少见，简单处理为移入父节点
-              onMoveRequest(id, folder.id);
-            } else {
-              onMoveRequest(id, folder.id);
-            }
+            if (id && t.onMoveRequest) t.onMoveRequest(id, folder.id);
           } else if (hasFolderDrag(e)) {
             const id = e.dataTransfer.getData(DRAG_MIME_FOLDER);
-            if (!id || id === folder.id || !onMoveFolder) return;
+            if (!id || id === folder.id || !t.onMoveFolder) return;
             if (zone === 'into') {
-              // 移入该文件夹内
-              onMoveFolder(id, folder.id);
+              t.onMoveFolder(id, folder.id);
             } else if (zone === 'before') {
-              // 在该文件夹之前插入（同级排序）
-              onMoveFolder(id, parentNode.id, folder.id);
+              t.onMoveFolder(id, parentNode.id, folder.id);
             } else {
-              // 在该文件夹之后插入（同级排序）
-              // 找到该文件夹在父节点中的下一个兄弟
+              // 在该文件夹之后插入：找到下一个兄弟
               const siblings = parentNode.folders || [];
               const curIdx = siblings.findIndex((f) => f.id === folder.id);
               const nextSibling = curIdx >= 0 && curIdx < siblings.length - 1 ? siblings[curIdx + 1] : null;
-              onMoveFolder(id, parentNode.id, nextSibling ? nextSibling.id : null);
+              t.onMoveFolder(id, parentNode.id, nextSibling ? nextSibling.id : null);
             }
           }
         }}
       >
-        <JbIcon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} className="tree-arrow" />
-        <span className="tree-folder-icon"><JbIcon name="folder" size={13} /></span>
+        <Guides ids={guides} hot={t.hot} />
+        <span className="tree-chev"><JbIcon name={isOpen ? 'chevron-down' : 'chevron-right'} size={12} /></span>
         <span className="item-name" title={folder.name}>{folder.name}</span>
         <span className="tree-count">{countRequests(folder)}</span>
         <span className="tree-actions" onClick={(e) => e.stopPropagation()}>
-          <span className="tree-action" title="批量运行（Collection Runner）" onClick={() => onOpenRunner(folder.id)}><JbIcon name="play" size={14} /></span>
-          <span className="tree-action" title="新建子文件夹" onClick={() => onAddFolder(folder.id)}><JbIcon name="add" size={14} /></span>
-          <span className="tree-action" title="重命名" onClick={() => onRenameNode(folder.id, folder.name)}><JbIcon name="pencil" size={14} /></span>
-          <span className="tree-action tree-action-danger" title="删除文件夹" onClick={() => onDeleteFolder(folder.id)}><JbIcon name="trash" size={14} /></span>
+          <span className="tree-act" title="运行全部（批量运行）" onClick={() => t.onOpenRunner(folder.id)}><JbIcon name="play" size={12} /></span>
+          <span className="tree-act" title="更多操作" onClick={(e) => t.openMenuAt(e, 'folder', folder.id, folder.name)}><JbIcon name="more-options" size={14} /></span>
         </span>
       </div>
-      {isOpen && <NodeBody {...props} node={folder} depth={depth + 1} />}
+      {isOpen && <NodeBody t={t} node={folder} guides={[...guides, folder.id]} />}
     </div>
   );
 }
 
-/** 渲染某节点下的子文件夹与请求 */
-function NodeBody(props) {
-  const { node, depth, activeRequestId, onOpenRequest, onDeleteRequest, onMoveRequest, onMoveFolder, onContextMenu } = props;
+/** 渲染某节点下的子文件夹与请求（先文件夹后请求） */
+function NodeBody({ t, node, guides }) {
   const folders = node.folders || [];
   const requests = node.requests || [];
-
   return (
     <>
-      {folders.map((f) => (
-        <FolderNode key={f.id} {...props} folder={f} depth={depth} />
-      ))}
-      {requests.map((req) => (
-        <RequestRow
-          key={req.id}
-          req={req}
-          node={node}
-          depth={depth}
-          activeRequestId={activeRequestId}
-          onOpenRequest={onOpenRequest}
-          onDeleteRequest={onDeleteRequest}
-          onMoveRequest={onMoveRequest}
-          onContextMenu={onContextMenu}
-        />
-      ))}
+      {folders.map((f) => <FolderNode key={f.id} t={t} folder={f} parentNode={node} guides={guides} />)}
+      {requests.map((req) => <RequestRow key={req.id} t={t} req={req} node={node} guides={guides} />)}
       {folders.length === 0 && requests.length === 0 && (
         <div
-          className="empty-hint"
-          style={{ paddingLeft: depth * 14 + 14 }}
+          className="tree-row tree-empty"
           onDragOver={(e) => { if (hasTreeDrag(e)) { e.preventDefault(); e.stopPropagation(); } }}
           onDrop={(e) => {
             if (!hasTreeDrag(e)) return;
             e.preventDefault(); e.stopPropagation();
             if (hasReqDrag(e)) {
               const id = e.dataTransfer.getData(DRAG_MIME_REQUEST);
-              if (id && onMoveRequest) onMoveRequest(id, node.id);
+              if (id && t.onMoveRequest) t.onMoveRequest(id, node.id);
             } else if (hasFolderDrag(e)) {
               const id = e.dataTransfer.getData(DRAG_MIME_FOLDER);
-              if (id && onMoveFolder) onMoveFolder(id, node.id);
+              if (id && t.onMoveFolder) t.onMoveFolder(id, node.id);
             }
           }}
-        >空（可拖入请求）</div>
+        >
+          <Guides ids={guides} hot={t.hot} />
+          <span className="tree-spacer" />
+          <span className="tree-empty-text">空（可拖入请求）</span>
+        </div>
       )}
     </>
   );
 }
 
-/** 单个请求行，支持拖拽排序 */
-function RequestRow({ req, node, depth, activeRequestId, onOpenRequest, onDeleteRequest, onMoveRequest, onContextMenu }) {
+/** 单个请求行，支持拖拽排序；pinnedRow = 置顶区里的副本（不拖拽、不缩进，显示所在文件夹） */
+function RequestRow({ t, req, node, guides, pinnedRow = false, parentName }) {
   const [dropZone, setDropZone] = useState(null); // 'before' | 'after'
   const [dragging, setDragging] = useState(false);
   const rowRef = useRef(null);
+  const info = t.rowInfo(req);
+  const method = (req.method || 'GET').toUpperCase();
+  const selected = req.id === t.activeRequestId;
+
+  const dragProps = pinnedRow ? {} : {
+    draggable: true,
+    onDragStart: (e) => {
+      t.hideTip();
+      e.dataTransfer.setData(DRAG_MIME_REQUEST, req.id);
+      e.dataTransfer.effectAllowed = 'move';
+      requestAnimationFrame(() => setDragging(true));
+    },
+    onDragEnd: () => { setDragging(false); },
+    onDragOver: (e) => {
+      if (!hasReqDrag(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      setDropZone(getDropZoneHalf(e, rowRef.current));
+    },
+    onDragLeave: (e) => {
+      if (rowRef.current && !rowRef.current.contains(e.relatedTarget)) setDropZone(null);
+    },
+    onDrop: (e) => {
+      if (!hasReqDrag(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      const zone = dropZone;
+      setDropZone(null);
+      const id = e.dataTransfer.getData(DRAG_MIME_REQUEST);
+      if (!id || id === req.id || !t.onMoveRequest) return;
+      // before 时传当前 req.id，after 时传下一个 req 的 id（或 null 表示末尾）
+      if (zone === 'before') {
+        t.onMoveRequest(id, node.id, req.id);
+      } else {
+        const reqs = node.requests || [];
+        const curIdx = reqs.findIndex((r) => r.id === req.id);
+        const nextReq = curIdx >= 0 && curIdx < reqs.length - 1 ? reqs[curIdx + 1] : null;
+        t.onMoveRequest(id, node.id, nextReq ? nextReq.id : null);
+      }
+    }
+  };
 
   return (
     <div
       ref={rowRef}
-      data-request-id={req.id}
-      className={`tree-row tree-request${req.id === activeRequestId ? ' selected' : ''}${dropZone === 'before' ? ' drop-before' : ''}${dropZone === 'after' ? ' drop-after' : ''}${dragging ? ' dragging' : ''}`}
-      style={{ paddingLeft: depth * 14 + 14 }}
-      onClick={() => onOpenRequest(req)}
-      draggable
-      onContextMenu={(e) => {
-        if (onContextMenu) onContextMenu(e, 'request', req.id, req.name, null);
-      }}
-      onDragStart={(e) => {
-        e.dataTransfer.setData(DRAG_MIME_REQUEST, req.id);
-        e.dataTransfer.effectAllowed = 'move';
-        requestAnimationFrame(() => setDragging(true));
-      }}
-      onDragEnd={() => { setDragging(false); }}
-      onDragOver={(e) => {
-        if (!hasReqDrag(e)) return;
-        e.preventDefault(); e.stopPropagation();
-        setDropZone(getDropZoneHalf(e, rowRef.current));
-      }}
-      onDragLeave={(e) => {
-        if (rowRef.current && !rowRef.current.contains(e.relatedTarget)) {
-          setDropZone(null);
-        }
-      }}
-      onDrop={(e) => {
-        if (!hasReqDrag(e)) return;
-        e.preventDefault(); e.stopPropagation();
-        const zone = dropZone;
-        setDropZone(null);
-        const id = e.dataTransfer.getData(DRAG_MIME_REQUEST);
-        if (!id || id === req.id || !onMoveRequest) return;
-        // 用 beforeReqId 参数：before 时传当前 req.id，after 时传下一个 req 的 id（或 null 表示末尾）
-        if (zone === 'before') {
-          onMoveRequest(id, node.id, req.id);
-        } else {
-          // after：找到当前请求在父节点中的下一个请求
-          const reqs = node.requests || [];
-          const curIdx = reqs.findIndex((r) => r.id === req.id);
-          const nextReq = curIdx >= 0 && curIdx < reqs.length - 1 ? reqs[curIdx + 1] : null;
-          onMoveRequest(id, node.id, nextReq ? nextReq.id : null);
-        }
-      }}
+      {...(pinnedRow ? { 'data-pin-id': req.id } : { 'data-request-id': req.id })}
+      className={`tree-row ${pinnedRow ? 'tree-pin-row' : 'tree-request'}${selected ? ' selected' : ''}${dropZone === 'before' ? ' drop-before' : ''}${dropZone === 'after' ? ' drop-after' : ''}${dragging ? ' dragging' : ''}`}
+      onClick={() => { t.hideTip(); t.onOpenRequest(req); }}
+      onMouseEnter={(e) => t.showTip(e.currentTarget, req, info)}
+      onMouseLeave={t.hideTip}
+      onContextMenu={(e) => t.onContextMenu(e, 'request', req.id, req.name)}
+      {...dragProps}
     >
-      <span className={`method method-${req.method}`}>{req.method}</span>
-      <span className="item-name" title={req.url}>{req.name}</span>
-      <span className="tree-actions">
-        <span
-          className="tree-action tree-action-danger"
-          title="删除请求"
-          onClick={(e) => { e.stopPropagation(); onDeleteRequest(req.id); }}
-        ><JbIcon name="trash" size={12} /></span>
+      {!pinnedRow && <Guides ids={guides} hot={t.hot} />}
+      <span className="tree-spacer" />
+      <span className={`tree-badge method-${method}`}>{METHOD_SHORT[method] || method}</span>
+      <span className="item-name">{displayName(req)}</span>
+      {pinnedRow && parentName && <span className="tree-where">{parentName}</span>}
+      {info.inTab && <span className="tree-tabdot" />}
+      <span className="tree-meta">
+        {info.same > 1 && (
+          <span
+            className="tree-same"
+            onClick={(e) => { e.stopPropagation(); t.hideTip(); if (t.onOpenSameEndpoint) t.onOpenSameEndpoint(req); }}
+          >×{info.same}</span>
+        )}
+        {info.hard && <span className="tree-hard"><JbIcon name="earth" size={11} /></span>}
+        {info.last && <span className={`tree-dot ${okStatus(info.last.status) ? 'ok' : 'bad'}`} />}
+      </span>
+      <span className="tree-actions" onClick={(e) => e.stopPropagation()}>
+        <span className="tree-act" title="发送" onClick={() => { t.hideTip(); if (t.onSendRequest) t.onSendRequest(req); }}><JbIcon name="play" size={12} /></span>
+        <span className="tree-act" title="更多操作" onClick={(e) => t.openMenuAt(e, 'request', req.id, req.name)}><JbIcon name="more-options" size={14} /></span>
       </span>
     </div>
   );
 }
 
-/** 右键上下文菜单组件 */
-function ContextMenu({ ctxMenu, onAction, onClose }) {
-  const { x, y, nodeType } = ctxMenu;
-  const menuRef = useRef(null);
+/** 请求行悬停提示：路径 / 域名 / 最近状态 / 同接口 / 写死域名 */
+function TreeTip({ tip }) {
+  const ref = useRef(null);
+  const [pos, setPos] = useState({ left: tip.x, top: tip.y });
+  useEffect(() => {
+    if (!ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    let left = tip.x;
+    let top = tip.y;
+    if (left + r.width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - r.width - 8);
+    if (top + r.height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - r.height - 8);
+    setPos({ left, top });
+  }, [tip]);
+  const { req, info } = tip;
+  const method = (req.method || 'GET').toUpperCase();
+  const u = splitForTip(req.url);
+  const last = info.last;
+  return (
+    <div ref={ref} className="tree-tip" style={{ left: pos.left, top: pos.top }}>
+      <div className="tree-tip-url">
+        <span className={`method-${method}`}>{method}</span> {u.path}{u.hasQuery && <span className="tree-tip-dim">?…</span>}
+      </div>
+      {u.host && <div className="tree-tip-dim tree-tip-host">{u.host}</div>}
+      <div>
+        {last ? (
+          <>
+            <span className={okStatus(last.status) ? 'tree-tip-ok' : 'tree-tip-bad'}>最近 {last.status}</span>
+            <span className="tree-tip-dim">{last.timeMs != null ? ` · ${last.timeMs} ms` : ''}{last.time ? ` · ${relTime(last.time)}` : ''}</span>
+          </>
+        ) : <span className="tree-tip-dim">还没有发送记录</span>}
+      </div>
+      {info.same > 1 && <div className="tree-tip-dim">同接口共 {info.same} 条，点 ×{info.same} 查看列表</div>}
+      {info.hard && <div className="tree-tip-warn">写死域名，切换环境不起作用</div>}
+      {info.inTab && <div className="tree-tip-dim">已在标签中打开</div>}
+    </div>
+  );
+}
 
-  // 确保菜单不超出视口
+/** 右键 / ⋯ 菜单 */
+function ContextMenu({ ctxMenu, onAction }) {
+  const { x, y, nodeType, pinned } = ctxMenu;
+  const menuRef = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useEffect(() => {
     if (!menuRef.current) return;
     const rect = menuRef.current.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
     let left = x;
     let top = y;
-    if (x + rect.width > vw) left = vw - rect.width - 4;
-    if (y + rect.height > vh) top = vh - rect.height - 4;
+    if (x + rect.width > window.innerWidth) left = window.innerWidth - rect.width - 4;
+    if (y + rect.height > window.innerHeight) top = window.innerHeight - rect.height - 4;
     if (left < 0) left = 4;
     if (top < 0) top = 4;
     setPos({ left, top });
   }, [x, y]);
 
-  const items = getMenuItems(nodeType);
-
+  const items = getMenuItems(nodeType, { pinned });
   return (
     <div
       ref={menuRef}
@@ -550,40 +655,44 @@ function ContextMenu({ ctxMenu, onAction, onClose }) {
 }
 
 /** 根据节点类型返回菜单项列表 */
-function getMenuItems(nodeType) {
+function getMenuItems(nodeType, { pinned } = {}) {
   switch (nodeType) {
     case 'collection':
       return [
+        { label: '运行全部', action: 'run' },
+        { label: '批量修改…', action: 'batchEdit' },
+        { separator: true },
         { label: '新建请求', action: 'newRequest' },
         { label: '新建文件夹', action: 'newFolder' },
         { separator: true },
         { label: '重命名', action: 'rename' },
         { label: '复制', action: 'duplicate' },
-        { separator: true },
-        { label: '批量修改…', action: 'batchEdit' },
+        { label: '集合设置…', action: 'settings' },
         { label: '导出集合', action: 'exportCollection' },
         { separator: true },
         { label: '删除集合', action: 'deleteCollection', danger: true },
       ];
     case 'folder':
       return [
+        { label: '运行全部', action: 'run' },
+        { label: '批量修改…', action: 'batchEdit' },
+        { separator: true },
         { label: '新建请求', action: 'newRequest' },
         { label: '新建子文件夹', action: 'newSubFolder' },
         { separator: true },
         { label: '重命名', action: 'rename' },
-        { label: '移动到…', action: 'moveTo' },
-        { separator: true },
-        { label: '批量修改…', action: 'batchEdit' },
         { separator: true },
         { label: '删除', action: 'deleteFolder', danger: true },
       ];
     case 'request':
       return [
+        { label: '发送', action: 'send' },
+        { label: pinned ? '取消置顶' : '置顶', action: 'togglePin' },
+        { separator: true },
         { label: '复制请求', action: 'duplicateRequest' },
         { label: '复制为 cURL', action: 'copyAsCurl' },
         { separator: true },
         { label: '重命名', action: 'rename' },
-        { label: '移动到…', action: 'moveTo' },
         { separator: true },
         { label: '删除', action: 'deleteRequest', danger: true },
       ];

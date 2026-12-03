@@ -94,6 +94,20 @@ export default function SettingsPage({ settings, onChange, onBackup, onRestore, 
                   <option value={150}>150%</option>
                 </select>
               </div>
+
+              <div className="sp-item">
+                <div className="sp-item-header">
+                  <span className="sp-item-title">集合树行高</span>
+                </div>
+                <select
+                  className="sp-select"
+                  value={settings.treeDensity || 'compact'}
+                  onChange={(e) => onChange({ treeDensity: e.target.value })}
+                >
+                  <option value="compact">紧凑（24px）</option>
+                  <option value="standard">标准（28px）</option>
+                </select>
+              </div>
             </div>
           </section>
 

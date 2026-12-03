@@ -12249,3 +12249,49 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
 .be-new { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); flex: 0 1 auto; }
 .be-arrow { flex-shrink: 0; color: var(--text-dim); }
 .be-skip { color: var(--warning, #c90); font-family: inherit; }
+
+/* ==== 集合树 v2：紧凑行高 / 缩进引导线 / 方法徽章 / 行尾信息 / 置顶区 ==== */
+.tv2 { --tree-row-h: 24px; --tree-indent: 14px; --tree-faint: color-mix(in srgb, var(--text-dim) 65%, transparent); }
+.tv2.tree-standard { --tree-row-h: 28px; }
+.tv2 .tree-row { height: var(--tree-row-h); padding: 0 4px 0 2px; gap: 0; font-size: 12.5px; position: relative; white-space: nowrap; }
+.tv2 .tree-collection-row { font-size: 12px; }
+.tv2 .tree-row.selected { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.tv2 .tree-row.selected::before { content: ''; position: absolute; left: 0; top: 3px; bottom: 3px; width: 2px; border-radius: 2px; background: var(--accent); }
+.tv2 .tree-guide { width: var(--tree-indent); align-self: stretch; flex-shrink: 0; position: relative; }
+.tv2 .tree-guide::after { content: ''; position: absolute; left: calc(var(--tree-indent) / 2); top: 0; bottom: 0; border-left: 1px solid var(--border); }
+.tv2 .tree-guide.hot::after { border-left-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.tv2 .tree-chev { width: var(--tree-indent); height: 100%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-dim); }
+.tv2 .tree-spacer { width: var(--tree-indent); flex-shrink: 0; }
+.tv2 .item-name { flex: 1; min-width: 0; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; }
+.tv2 .tree-count { margin-left: 6px; padding: 0; border: 0; background: none; font-family: var(--font-mono); font-size: 10.5px; color: var(--tree-faint); }
+.tv2 .tree-badge { width: 36px; flex-shrink: 0; margin-left: 2px; font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.3px; line-height: 15px; text-align: center; border-radius: 3px; background: color-mix(in srgb, currentColor 14%, transparent); }
+.tv2 .tree-badge + .item-name { margin-left: 7px; }
+.tv2 .tree-tabdot { width: 5px; height: 5px; margin-left: 5px; flex-shrink: 0; border-radius: 50%; background: var(--text-dim); }
+.tv2 .tree-meta { display: flex; align-items: center; gap: 6px; margin-left: 6px; flex-shrink: 0; }
+.tv2 .tree-meta:empty { display: none; }
+.tv2 .tree-same { padding: 0 4px; border-radius: 3px; background: var(--bg-active); font-family: var(--font-mono); font-size: 10px; line-height: 15px; color: var(--text-dim); cursor: pointer; }
+.tv2 .tree-same:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.tv2 .tree-hard { display: flex; color: var(--orange); opacity: 0.75; }
+.tv2 .tree-dot { width: 6px; height: 6px; border-radius: 50%; }
+.tv2 .tree-dot.ok { background: var(--green); }
+.tv2 .tree-dot.bad { background: var(--red); }
+.tv2 .tree-actions { display: none; align-items: center; gap: 2px; margin-left: 4px; flex-shrink: 0; }
+.tv2 .tree-row:hover .tree-actions { display: flex; }
+.tv2 .tree-row:hover .tree-count { display: none; }
+.tv2 .tree-act { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border-radius: 3px; color: var(--text-dim); }
+.tv2 .tree-act:hover { background: var(--bg-active); color: var(--text); }
+.tv2 .tree-empty { cursor: default; color: var(--tree-faint); font-size: 11.5px; font-style: italic; }
+.tv2 .tree-empty:hover { background: none; }
+.tv2 .tree-empty-text { margin-left: 4px; }
+.tv2 .tree-sec { display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px; margin-top: 2px; font-size: 10.5px; letter-spacing: 0.4px; color: var(--tree-faint); }
+.tv2 .tree-sec::after { content: ''; flex: 1; margin-left: 4px; border-top: 1px solid var(--border); }
+.tv2 .tree-sec:first-child { margin-top: 0; }
+.tv2 .tree-where { max-width: 34%; margin-left: 6px; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; font-size: 10.5px; color: var(--tree-faint); }
+.tree-tip { position: fixed; z-index: 1000; pointer-events: none; max-width: 360px; padding: 7px 10px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-m); box-shadow: var(--shadow-2); font-size: 11.5px; line-height: 1.65; color: var(--text); }
+.tree-tip-url { font-family: var(--font-mono); font-size: 11px; word-break: break-all; }
+.tree-tip-url > span:first-child { font-weight: 600; }
+.tree-tip-host { font-family: var(--font-mono); font-size: 10.5px; word-break: break-all; }
+.tree-tip-dim { color: var(--text-dim); }
+.tree-tip-ok { color: var(--green); }
+.tree-tip-bad { color: var(--red); }
+.tree-tip-warn { color: var(--orange); }

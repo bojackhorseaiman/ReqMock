@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
 import { motion, AnimatePresence, MotionConfig, useAnimate } from 'framer-motion';
 
@@ -70,6 +70,7 @@ import {
 import { historyMatches, findSameEndpoint, uriKey } from './utils/endpointUtil.js';
 import SameEndpointMenu from './components/SameEndpointMenu.jsx';
 import BatchEditModal from './components/BatchEditModal.jsx';
+import { updateNode as updateNodeUtil, moveFolder as moveFolderUtil, regenerateIds as regenerateIdsUtil, findRequestAncestorIds as findAncestorsUtil } from './utils/collectionUtil.js';
 import { collectRunnableRequests } from './utils/runnerUtil.js';
 
 import { newEnvironment, buildVarMap, resolveRequest, mergeVariables } from './utils/envUtil.js';
@@ -287,6 +288,12 @@ export default function App() {
   const [diffPrefill, setDiffPrefill] = useState(null);
   // 批量修改弹窗：同接口 { method, url, title } / 文件夹·集合 { nodeId, title }
   const [batchEdit, setBatchEdit] = useState(null);
+
+  // 集合树置顶的请求 id（随数据文件保存）
+  const [pinnedRequestIds, setPinnedRequestIds] = useState([]);
+
+  // 集合树点 ×N：通知编辑器上的「同接口」展开 { reqId, tick }
+  const [sameEpSignal, setSameEpSignal] = useState(null);
 
   const [activeTabId, setActiveTabId] = useState(null);
 
@@ -541,6 +548,8 @@ export default function App() {
 
         if (Array.isArray(saved.globals)) setGlobals(saved.globals);
 
+        if (Array.isArray(saved.pinnedRequestIds)) setPinnedRequestIds(saved.pinnedRequestIds);
+
         const st = normalizeSettings(saved.settings);
 
         setSettings(st);
@@ -693,7 +702,7 @@ export default function App() {
 
         collections, environments, activeEnvId, history, mock,
 
-        cookieJar, globals, settings,
+        cookieJar, globals, settings, pinnedRequestIds,
 
         openTabs: tabs.map((t) => (
 
@@ -715,7 +724,7 @@ export default function App() {
 
     return () => clearTimeout(saveTimer.current);
 
-  }, [loaded, collections, environments, activeEnvId, history, mock, cookieJar, globals, settings, tabs, tabGroups, activeTabId]);
+  }, [loaded, collections, environments, activeEnvId, history, mock, cookieJar, globals, settings, pinnedRequestIds, tabs, tabGroups, activeTabId]);
 
 
 
@@ -1231,10 +1240,10 @@ export default function App() {
     }, ...prev].slice(0, 100));
   };
 
-  const doSend = async (tabId, reqSnapshot) => {
+  const doSend = async (tabId, reqSnapshot, opts = {}) => {
 
     // 发送即让位：侧边栏展开时自动收起，把宽度让给请求参数与响应
-    if (panelOpen) setPanelOpen(false);
+    if (panelOpen && !opts.keepPanel) setPanelOpen(false);
 
     patchTab(tabId, { sending: true, response: null, scriptResult: null });
     try {
@@ -1522,6 +1531,17 @@ export default function App() {
   /** 某条请求最近一次发送记录（history 为新→旧） */
   const lastSendOf = (reqId) => history.find((h) => h.requestId === reqId) || null;
 
+  // 集合树行尾状态点：每个请求最近一次发送（history 新的在前）
+  const lastSendMap = useMemo(() => {
+    const m = new Map();
+    for (const h of history) if (h.requestId && !m.has(h.requestId)) m.set(h.requestId, h);
+    return m;
+  }, [history]);
+
+  // 已在标签中打开的请求 id（用拼接串做依赖，编辑请求内容时不重算）
+  const openIdsKey = tabs.filter((t) => t.kind === 'request' && t.request).map((t) => t.request.id).join(',');
+  const openRequestIds = useMemo(() => (openIdsKey ? openIdsKey.split(',') : []), [openIdsKey]);
+
   /** 可用于对比的响应：标签里已有的完整响应优先，其次最近一次发送的历史快照（只保留前 20KB） */
   const responseFor = (req) => {
     if (!req) return null;
@@ -1611,7 +1631,7 @@ export default function App() {
 
       setActiveTabId(existing.id);
 
-      return;
+      return { tabId: existing.id, request: existing.request };
 
     }
 
@@ -1623,7 +1643,7 @@ export default function App() {
 
       setActiveTabId(curTab.id);
 
-      return;
+      return { tabId: curTab.id, request };
 
     }
 
@@ -1633,9 +1653,76 @@ export default function App() {
 
     setActiveTabId(tab.id);
 
+    return { tabId: tab.id, request };
+
   };
 
 
+
+  /** 集合树 ▶ / 菜单「发送」：打开（或聚焦已打开的标签）后直接发送，侧栏保持展开 */
+  const handleSendFromTree = (req) => {
+    const opened = handleOpenRequest(req);
+    if (!opened) return;
+    if (!opened.request.url) { showToast('请先填写 URL', 'warn'); return; }
+    doSend(opened.tabId, opened.request, { keepPanel: true });
+  };
+
+  /** 集合树 ×N：打开请求并展开编辑器上的「同接口」列表 */
+  const handleOpenSameEndpointFromTree = (req) => {
+    handleOpenRequest(req);
+    setSameEpSignal({ reqId: req.id, tick: Date.now() });
+  };
+
+  const handleTogglePin = (id) => {
+    setPinnedRequestIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  /** 文件夹拖拽排序 / 移入其他文件夹（此前集合树的文件夹拖拽没有接上处理函数） */
+  const handleMoveFolder = (folderId, targetNodeId, beforeFolderId = null) => {
+    setCollections((prev) => moveFolderUtil(prev, folderId, targetNodeId, beforeFolderId));
+  };
+
+  /** 右键「复制请求」：副本插在原请求后面 */
+  const handleDuplicateRequest = (reqId) => {
+    const src = findRequestById(collections, reqId);
+    const chain = findAncestorsUtil(collections, reqId);
+    if (!src || !chain) return;
+    const parentId = chain[chain.length - 1];
+    const copy = { ...normalizeRequest(src), id: uuid(), name: `${src.name || '请求'} 副本` };
+    setCollections((prev) => updateNodeUtil(prev, parentId, (n) => {
+      const list = [...(n.requests || [])];
+      const i = list.findIndex((r) => r.id === reqId);
+      list.splice(i + 1, 0, copy);
+      return { ...n, requests: list };
+    }));
+    showToast('已复制请求', 'success');
+  };
+
+  /** 右键集合「复制」：整个集合深拷贝（新 id），插在原集合后面 */
+  const handleDuplicateCollection = (colId) => {
+    const src = collections.find((c) => c.id === colId);
+    if (!src) return;
+    const copy = { ...regenerateIdsUtil(JSON.parse(JSON.stringify(src))), name: `${src.name} 副本` };
+    setCollections((prev) => {
+      const i = prev.findIndex((c) => c.id === colId);
+      const next = [...prev];
+      next.splice(i + 1, 0, copy);
+      return next;
+    });
+    showToast('已复制集合', 'success');
+  };
+
+  /** 右键「复制为 cURL」 */
+  const handleCopyRequestCurl = async (reqId) => {
+    const src = findRequestById(collections, reqId);
+    if (!src) return;
+    try {
+      await navigator.clipboard.writeText(toCurl(normalizeRequest(src)));
+      showToast('cURL 命令已复制到剪贴板', 'success');
+    } catch (e) {
+      showToast('复制失败：' + e.message, 'error');
+    }
+  };
 
   /** 从历史打开请求；withSnapshot 时把当时的响应快照一并展示到响应面板 */
 
@@ -3655,6 +3742,16 @@ export default function App() {
 
         onOpenRunner={handleOpenRunner}
         onBatchEditNode={handleBatchEditNode}
+        onMoveFolder={handleMoveFolder}
+        onDuplicateRequest={handleDuplicateRequest}
+        onDuplicateNode={handleDuplicateCollection}
+        onCopyAsCurl={handleCopyRequestCurl}
+        onSendRequest={handleSendFromTree}
+        onOpenSameEndpoint={handleOpenSameEndpointFromTree}
+        onTogglePin={handleTogglePin}
+        pinnedIds={pinnedRequestIds}
+        openRequestIds={openRequestIds}
+        lastSendMap={lastSendMap}
 
         onExportCollection={handleExportCollection}
 
@@ -3829,6 +3926,7 @@ export default function App() {
                 onCompare={handleCompareSameEndpoint}
                 onRunAll={handleRunSameEndpoint}
                 onBatchEdit={handleOpenBatchEdit}
+                openSignal={sameEpSignal}
               />
 
               <span className="flex-spacer" />
