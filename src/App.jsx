@@ -70,6 +70,7 @@ import {
 import { historyMatches, findSameEndpoint, uriKey } from './utils/endpointUtil.js';
 import SameEndpointMenu from './components/SameEndpointMenu.jsx';
 import BatchEditModal from './components/BatchEditModal.jsx';
+import { collectRunnableRequests } from './utils/runnerUtil.js';
 
 import { newEnvironment, buildVarMap, resolveRequest, mergeVariables } from './utils/envUtil.js';
 
@@ -284,7 +285,7 @@ export default function App() {
   const [tabGroups, setTabGroups] = useState([]); // 标签分组（Chrome 式）
   // 「同接口 → 对比」写入工具箱 Diff 的预填内容（会话级，不持久化，响应体可能很大）
   const [diffPrefill, setDiffPrefill] = useState(null);
-  // 同接口批量修改弹窗：{ method, url, title }（打开时的接口快照）
+  // 批量修改弹窗：同接口 { method, url, title } / 文件夹·集合 { nodeId, title }
   const [batchEdit, setBatchEdit] = useState(null);
 
   const [activeTabId, setActiveTabId] = useState(null);
@@ -1540,6 +1541,15 @@ export default function App() {
     const key = uriKey(activeRequest);
     const method = (activeRequest.method || 'GET').toUpperCase();
     openPageTab('runner', { endpoint: { key, method, url: activeRequest.url, path: key.slice(key.indexOf(' ') + 1) } });
+  };
+
+  /** 文件夹 / 集合 → 批量修改（右键菜单） */
+  const handleBatchEditNode = (nodeId) => {
+    const node = findNode(collections, nodeId);
+    if (!node) return;
+    const n = collectRunnableRequests(node).length;
+    if (!n) { showToast('这个文件夹里没有已保存的请求'); return; }
+    setBatchEdit({ nodeId, title: `${node.name}（${n} 条）` });
   };
 
   /** 同接口 → 批量修改 */
@@ -3644,6 +3654,7 @@ export default function App() {
         onCollectionSettings={handleCollectionSettings}
 
         onOpenRunner={handleOpenRunner}
+        onBatchEditNode={handleBatchEditNode}
 
         onExportCollection={handleExportCollection}
 
@@ -4457,7 +4468,11 @@ export default function App() {
 
       {batchEdit && (
         <BatchEditModal
-          items={findSameEndpoint(collections, batchEdit)}
+          items={batchEdit.nodeId
+            ? collectRunnableRequests(findNode(collections, batchEdit.nodeId)).map(({ request, path }) => ({ req: request, path: path.slice(1) }))
+            : findSameEndpoint(collections, batchEdit)}
+          environments={environments}
+          activeEnvId={activeEnvId}
           dirtyIds={new Set(tabs.filter((t) => t.kind === 'request' && isTabDirty(t)).map((t) => t.request.id))}
           title={batchEdit.title}
           onApply={applyRequestUpdates}

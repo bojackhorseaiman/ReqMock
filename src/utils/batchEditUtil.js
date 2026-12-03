@@ -99,6 +99,51 @@ export function bodyKeysOf(requests) {
 /** 组内 JSON Body 请求数 */
 export const jsonBodyCount = (requests) => (requests || []).filter(isJsonBody).length;
 
+/** 域名写成「变量」或带 scheme 时（如 {{cmsopapi}}、http://1.2.3.4）连同原 scheme 一起替换，否则只换 host 部分 */
+const replacesScheme = (to) => /^\{\{/.test(to) || /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(to);
+
+/** 把 "http://a:8080/" / "a:8080" 统一成 { scheme, host }，有路径时返回 null（只匹配纯域名的变量） */
+function originOf(value) {
+  const s = String(value || '').trim().replace(/\/+$/, '');
+  const m = s.match(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)?([^/?#\s]+)$/);
+  return m ? { scheme: (m[1] || '').toLowerCase(), host: m[2].toLowerCase() } : null;
+}
+
+/**
+ * 找出值等于某个域名的环境变量，用于「改为」的一键建议（如 localhost:8080 → {{cmsopapi}}）。
+ * 只认值是纯域名（可带 scheme、不带路径）的变量；scheme 不一致的也算匹配，但会标出来。
+ * @returns {Array<{ key, envs: Array<{ name, value, active, schemeDiff }> }>}  命中环境多的在前；当前环境命中的优先
+ */
+export function envVarsForHost(environments, activeEnvId, host, scheme = '') {
+  const target = originOf(String(scheme || '') + String(host || ''));
+  if (!target || /\{\{/.test(host || '')) return [];
+  const map = new Map();
+  for (const e of environments || []) {
+    for (const v of e.variables || []) {
+      if (!v || !v.key || v.enabled === false) continue;
+      const o = originOf(v.value);
+      if (!o || o.host !== target.host) continue;
+      if (!map.has(v.key)) map.set(v.key, []);
+      map.get(v.key).push({
+        name: e.name, value: v.value, active: e.id === activeEnvId,
+        schemeDiff: !!(target.scheme && o.scheme && target.scheme !== o.scheme)
+      });
+    }
+  }
+  return [...map].map(([key, envs]) => ({ key, envs }))
+    .sort((a, b) => (b.envs.some((x) => x.active) - a.envs.some((x) => x.active)) || b.envs.length - a.envs.length || a.key.localeCompare(b.key));
+}
+
+/** 组内某个 host 最常见的 scheme（用于匹配环境变量） */
+export function schemeOfHost(requests, host) {
+  const m = new Map();
+  for (const r of requests || []) {
+    const hp = hostParts(r.url);
+    if (hp && hp.host === host) m.set(hp.prefix, (m.get(hp.prefix) || 0) + 1);
+  }
+  return [...m].sort((a, b) => b[1] - a[1]).map(([p]) => p)[0] || '';
+}
+
 /** 组内出现过的域名 → 次数（按次数降序） */
 export function hostsOf(requests) {
   const m = new Map();
@@ -138,13 +183,14 @@ export function applyBatchOp(req, op) {
   let after = '';
 
   if (op.type === 'host') {
-    const to = String(op.to || '').trim();
+    const to = String(op.to || '').trim().replace(/\/+$/, '');
     const hp = hostParts(url);
     if (!to || !hp) return null;
     if (op.from != null && hp.host !== op.from) return null;
-    if (hp.host === to) return null;
-    next = hp.prefix + to + hp.rest;
-    before = hp.host || '（无）';
+    const whole = replacesScheme(to);
+    next = (whole ? '' : hp.prefix) + to + hp.rest;
+    if (next === url) return null;
+    before = whole ? (hp.prefix + hp.host) || '（无）' : hp.host || '（无）';
     after = to;
   } else if (op.type === 'setParam') {
     const key = String(op.key || '').trim();

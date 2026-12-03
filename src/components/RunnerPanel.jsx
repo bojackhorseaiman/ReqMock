@@ -36,9 +36,6 @@ export default function RunnerPanel(props) {
   const stopRef = useRef(false);
   const startTimeRef = useRef(null);
 
-  if (!endpoint && !node) {
-    return <div className="response-placeholder">目标集合/文件夹已删除</div>;
-  }
 
   const toggleReq = (id) => {
     setSelected((prev) => {
@@ -141,6 +138,11 @@ export default function RunnerPanel(props) {
     await Promise.all(workers);
     return results.filter(Boolean);
   }, [concurrency, dataRows, iterations, onExecuted]);
+
+  // 早返回必须放在所有 hooks（useCallback 等）之后，否则目标被删除时 hooks 数量变化会报错
+  if (!endpoint && !node) {
+    return <div className="response-placeholder">目标集合/文件夹已删除</div>;
+  }
 
   const handleRun = async () => {
     const runItems = items.filter((it) => selected.has(it.request.id));

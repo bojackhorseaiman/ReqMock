@@ -38,7 +38,7 @@ export default function CollectionTree(props) {
   const { collections, filter, onNewRequest, onNewCollection, onImport,
     onRenameNode, onDeleteCollection, onDeleteFolder, onDeleteRequest,
     onExportCollection, onAddFolder, onDuplicateNode, onDuplicateRequest,
-    onCopyAsCurl, onMoveToNode
+    onCopyAsCurl, onMoveToNode, onBatchEditNode
   } = props;
   const q = (filter || '').trim().toLowerCase();
   const shown = q ? collections.map((c) => filterNode(c, q)).filter(Boolean) : collections;
@@ -146,6 +146,9 @@ export default function CollectionTree(props) {
       case 'moveTo':
         if (onMoveToNode) onMoveToNode(nodeId);
         break;
+      case 'batchEdit':
+        if (onBatchEditNode) onBatchEditNode(nodeId);
+        break;
       case 'deleteCollection':
         if (onDeleteCollection) onDeleteCollection(nodeId);
         break;
@@ -158,7 +161,7 @@ export default function CollectionTree(props) {
       default:
         break;
     }
-  }, [ctxMenu, closeCtxMenu, onNewRequest, onAddFolder, onRenameNode, onDuplicateNode, onDuplicateRequest, onCopyAsCurl, onExportCollection, onMoveToNode, onDeleteCollection, onDeleteFolder, onDeleteRequest]);
+  }, [ctxMenu, closeCtxMenu, onNewRequest, onAddFolder, onRenameNode, onDuplicateNode, onDuplicateRequest, onCopyAsCurl, onExportCollection, onMoveToNode, onBatchEditNode, onDeleteCollection, onDeleteFolder, onDeleteRequest]);
 
   return (
     <div className="collection-tree">
@@ -557,6 +560,7 @@ function getMenuItems(nodeType) {
         { label: '重命名', action: 'rename' },
         { label: '复制', action: 'duplicate' },
         { separator: true },
+        { label: '批量修改…', action: 'batchEdit' },
         { label: '导出集合', action: 'exportCollection' },
         { separator: true },
         { label: '删除集合', action: 'deleteCollection', danger: true },
@@ -568,6 +572,8 @@ function getMenuItems(nodeType) {
         { separator: true },
         { label: '重命名', action: 'rename' },
         { label: '移动到…', action: 'moveTo' },
+        { separator: true },
+        { label: '批量修改…', action: 'batchEdit' },
         { separator: true },
         { label: '删除', action: 'deleteFolder', danger: true },
       ];

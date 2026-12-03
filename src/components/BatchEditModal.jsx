@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Modal } from './Modals.jsx';
 import { nameFromUrl } from '../utils/collectionUtil.js';
-import { applyBatchOp, hostsOf, paramKeysOf, bodyKeysOf, jsonBodyCount } from '../utils/batchEditUtil.js';
+import { applyBatchOp, hostsOf, paramKeysOf, bodyKeysOf, jsonBodyCount, envVarsForHost, schemeOfHost } from '../utils/batchEditUtil.js';
 
 const OPS = [
   { value: 'host', label: '替换域名' },
@@ -12,16 +12,18 @@ const OPS = [
 const displayName = (r) => (r.name && r.name !== '未命名请求' ? r.name : nameFromUrl(r.url));
 
 /**
- * 同接口批量修改：选操作 → 逐条预览改动（可取消勾选）→ 确认应用 → 可一键撤销。
+ * 批量修改（同接口 / 文件夹 / 集合）：选操作 → 逐条预览改动（可取消勾选）→ 确认应用 → 可一键撤销。
  * 只改集合里已保存的请求；在标签中打开且有未保存修改的请求不改（避免覆盖草稿）。
  *
- * @param {Array<{req, path}>} items  同接口的已保存请求
+ * @param {Array<{req, path}>} items  要批量修改的已保存请求（同接口，或文件夹 / 集合下全部）
  * @param {Set<string>} dirtyIds      在标签中打开且有未保存修改的请求 id
  * @param {string} title              接口标识（method + 路径）
  * @param {function} onApply          (updatedRequests[]) => previousRequests[]（用于撤销）
  * @param {function} onClose
+ * @param {Array}    [environments]   用于「改为」建议：值等于所选域名的环境变量
+ * @param {string}   [activeEnvId]
  */
-export default function BatchEditModal({ items, dirtyIds, title, onApply, onClose }) {
+export default function BatchEditModal({ items, dirtyIds, title, onApply, onClose, environments, activeEnvId }) {
   const reqs = useMemo(() => (items || []).map((x) => x.req), [items]);
   const hosts = useMemo(() => hostsOf(reqs), [reqs]);
   const keys = useMemo(() => paramKeysOf(reqs), [reqs]);
@@ -30,7 +32,12 @@ export default function BatchEditModal({ items, dirtyIds, title, onApply, onClos
   const ops = OPS.filter((o) => o.value !== 'setBody' || jsonCount > 0);
 
   const [type, setType] = useState('host');
-  const [from, setFrom] = useState(hosts.length > 1 ? null : (hosts[0] ? hosts[0][0] : null)); // null = 全部域名
+  // 默认选最常见的那个域名（null = 全部域名，需要手动选，避免文件夹里几十个域名被一次全换掉）
+  const [from, setFrom] = useState(hosts[0] ? hosts[0][0] : null);
+  const suggestions = useMemo(
+    () => (from == null ? [] : envVarsForHost(environments, activeEnvId, from, schemeOfHost(reqs, from))),
+    [environments, activeEnvId, from, reqs]
+  );
   const [to, setTo] = useState('');
   const [key, setKey] = useState('');
   const [value, setValue] = useState('');
@@ -114,6 +121,27 @@ export default function BatchEditModal({ items, dirtyIds, title, onApply, onClos
             <input className="modal-input" list="be-hosts" placeholder="如 10.18.210.168 或 {{baseUrl}}" value={to} onChange={(e) => setTo(e.target.value)} spellCheck={false} />
             <datalist id="be-hosts">{hosts.map(([h]) => h && <option key={h} value={h} />)}</datalist>
           </label>
+          {suggestions.length > 0 && (
+            <div className="be-suggest">
+              <span className="meta">环境变量里有这个地址：</span>
+              {suggestions.map((s) => {
+                const v = `{{${s.key}}}`;
+                return (
+                  <button
+                    key={s.key} type="button"
+                    className={`be-chip${to.trim() === v ? ' on' : ''}`}
+                    title={s.envs.map((x) => `${x.name}${x.active ? '（当前）' : ''}：${x.value}${x.schemeDiff ? '（协议不同）' : ''}`).join('\n')}
+                    onClick={() => setTo(v)}
+                  >
+                    {v}<span className="be-chip-env">{s.envs.map((x) => x.name).join(' · ')}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {/^\{\{/.test(to.trim()) && (
+            <div className="meta be-note">换成变量时连同 http:// 一起替换（变量值里已经带协议）；切到没有这个变量的环境时，这些请求会发不出去</div>
+          )}
         </div>
       )}
 
