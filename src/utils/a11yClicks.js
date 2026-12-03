@@ -18,7 +18,8 @@
 const SELECTOR = [
   '.tab-item', '.tab-close', '.tab-group-chip', '.tab-rename-input',
   '.ctx-item', '.ctx-color',
-  '.tree-row', '.tree-action', '.item-delete', '.kv-ghost-pad',
+  '.cpop-card', '.cpop-ni', '.cpop-seg-opt', '.cpop-sec-act', '.cpop-act', '.cpop-same',
+  '.item-delete', '.kv-ghost-pad',
   '.list-item', '.panel-collapse', '.history-group-head',
   '.welcome-link', '.env-quick-switch-item',
   '.notice-item', '.sp-item-row', '.tool-list-item',

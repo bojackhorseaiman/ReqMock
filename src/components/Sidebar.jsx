@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { badgeSpring, paneSlide } from '../utils/motionPresets.js';
-import CollectionTree from './CollectionTree.jsx';
+import CollectionsPopover from './CollectionsPopover.jsx';
  import { TOOLS } from './ToolsPanel.jsx';
 import { JbIcon } from './Icons.jsx';
 
@@ -34,30 +34,50 @@ export default function Sidebar(props) {
     onOpenHistory, onDeleteHistory, onClearHistory, onCopyHistoryCurl,
     settings, onChangeSettings, onOpenSettings,
     noticeUnread, onToggleNotices,
-    reveal, onRevealRequest
+    reveal, onRevealRequest,
+    collectionsOpen, onToggleCollections, onCloseCollections
   } = props;
 
-  // 集合树搜索关键字 + 环境面板拖拽高亮状态
-  const [colFilter, setColFilter] = useState('');
+  // 环境面板拖拽高亮状态
   const [envDragOver, setEnvDragOver] = useState(false);
-  // 集合面板：全部折叠信号 + 标题栏 ⋯ 菜单（导入 / 导出）
-  const [collapseTick, setCollapseTick] = useState(0);
-  const [colMenu, setColMenu] = useState(null); // { left, top }
-  useEffect(() => {
-    if (!colMenu) return undefined;
-    const close = () => setColMenu(null);
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    document.addEventListener('click', close);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', onKey); };
-  }, [colMenu]);
-  // 「在集合中定位当前请求」的定位信号由 App 统一发出（右侧工具条与集合面板标题栏共用同一入口），
-  // 这里只负责收尾：搜索过滤会隐藏目标行，定位前先清空它。
-  const revealTick = (reveal && reveal.tick) || 0;
-  useEffect(() => {
-    if (revealTick && colFilter.trim()) setColFilter('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revealTick]);
+  // 「API 集合」改为浮层：活动项是 collections 时不显示侧栏
+  const showPanel = panelOpen && activity !== 'collections';
+  const barRef = useRef(null);
+  const colBtnRef = useRef(null);
+
+  /**
+   * Dock 放大：鼠标在活动栏上移动时，附近的图标放大（最大 1.22 倍）。
+   * 上组以顶部为锚向下长、下组以底部为锚向上长，互相不挤出活动栏。
+   * 用布局位置（offsetTop，不受 transform 影响）计算，直接改 style，不触发重渲染。
+   */
+  const dockMove = (e) => {
+    const bar = barRef.current;
+    if (!bar || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    const y = e.clientY - bar.getBoundingClientRect().top;
+    const btns = [...bar.querySelectorAll('.activity-btn')];
+    const groups = [btns.filter((b) => b.dataset.dock === 'top'), btns.filter((b) => b.dataset.dock !== 'top')];
+    groups.forEach((g, gi) => {
+      const sc = g.map((b) => {
+        const d = Math.min(1, Math.abs(y - (b.offsetTop + b.offsetHeight / 2)) / 80);
+        return 1 + 0.22 * (1 + Math.cos(Math.PI * d)) / 2;
+      });
+      const ext = g.map((b, i) => b.offsetHeight * (sc[i] - 1));
+      g.forEach((b, i) => {
+        const ty = gi === 0
+          ? ext.slice(0, i).reduce((a, x) => a + x, 0) + ext[i] / 2
+          : -(ext.slice(i + 1).reduce((a, x) => a + x, 0) + ext[i] / 2);
+        b.style.transform = sc[i] > 1.001 ? `translateY(${ty.toFixed(2)}px) scale(${sc[i].toFixed(3)})` : '';
+      });
+    });
+  };
+  const dockLeave = () => {
+    if (barRef.current) barRef.current.querySelectorAll('.activity-btn').forEach((b) => { b.style.transform = ''; });
+  };
+  const pressBounce = (el) => {
+    if (!el) return;
+    el.classList.remove('dock-press'); void el.offsetWidth; el.classList.add('dock-press');
+    setTimeout(() => el.classList.remove('dock-press'), 520);
+  };
   // 侧栏宽度拖拽中：拖拽时关闭宽度过渡动画，保证手柄跟手
   const [resizing, setResizing] = useState(false);
   const sbWidth = settings.sidebarWidth || 264;
@@ -116,13 +136,19 @@ export default function Sidebar(props) {
 
   return (
     <>
-      <div className="activity-bar">
+      <div className="activity-bar" ref={barRef} onMouseMove={dockMove} onMouseLeave={dockLeave}>
         {ACTIVITIES.map((a) => (
           <button
             key={a.key}
-            className={`activity-btn ${activity === a.key && panelOpen ? 'active' : ''}`}
-            title={a.label}
-            onClick={() => onActivity(a.key)}
+            ref={a.key === 'collections' ? colBtnRef : undefined}
+            data-dock="top"
+            {...(a.key === 'collections' ? { 'data-col-trigger': '' } : {})}
+            className={`activity-btn ${(a.key === 'collections' ? collectionsOpen : activity === a.key && showPanel) ? 'active' : ''}`}
+            title={a.key === 'collections' ? 'API 集合 (F2)' : a.label}
+            onClick={(e) => {
+              if (a.key === 'collections') { pressBounce(e.currentTarget); onToggleCollections(); }
+              else onActivity(a.key);
+            }}
           >
             <JbIcon name={a.icon} size={17} />
             {a.key === 'mocks' && mockRunning && <span className="activity-dot" title="Mock 运行中" />}
@@ -149,7 +175,7 @@ export default function Sidebar(props) {
       </div>
 
       <AnimatePresence initial={false}>
-      {panelOpen && (
+      {showPanel && (
         <motion.div
           className="side-panel"
           initial={{ width: 0, opacity: 0 }}
@@ -160,30 +186,6 @@ export default function Sidebar(props) {
         <div className="side-panel-inner" style={{ width: sbWidth, minWidth: sbWidth }}>
           <div className="side-panel-header">
             <span>{activityMeta ? activityMeta.label : ''}</span>
-            {/* 集合面板操作区：定位当前请求 / 新建请求 / 新建集合 / 导入 / 导出以图标按钮内联到标题栏 */}
-            {activity === 'collections' && (
-              <span className="panel-actions">
-                <button className="panel-action" title="在集合中定位当前请求" onClick={onRevealRequest}><JbIcon name="locate" size={14} /></button>
-                <button className="panel-action" title="全部折叠" onClick={() => setCollapseTick((n) => n + 1)}><JbIcon name="collapse-all" size={14} /></button>
-                <button className="panel-action" title="新建请求" onClick={onNewRequest}><JbIcon name="add" size={14} /></button>
-                <button className="panel-action" title="新建集合" onClick={onNewCollection}><JbIcon name="folder" size={14} /></button>
-                <button
-                  className="panel-action"
-                  title="导入 / 导出"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setColMenu((m) => (m ? null : { left: Math.max(4, r.right - 190), top: r.bottom + 4 }));
-                  }}
-                ><JbIcon name="more-options" size={14} /></button>
-                {colMenu && (
-                  <div className="context-menu" style={{ left: colMenu.left, top: colMenu.top, minWidth: 190 }} onClick={(e) => e.stopPropagation()}>
-                    <div className="context-menu-item" title="支持 ReqMock / Reqable / Postman / Hoppscotch / OpenAPI / Insomnia / HAR" onClick={() => { setColMenu(null); onImport(); }}>导入…</div>
-                    <div className="context-menu-item" onClick={() => { setColMenu(null); onExportAll(); }}>导出全部集合与环境…</div>
-                  </div>
-                )}
-              </span>
-            )}
             <span className="panel-collapse" title="折叠面板" onClick={() => onActivity(activity)}>«</span>
           </div>
 
@@ -191,21 +193,6 @@ export default function Sidebar(props) {
             {/* key 随活动项变化触发方向滑动交叉淡出 */}
             <AnimatePresence initial={false} custom={actDirRef.current} mode="sync">
             <motion.div className="side-panel-pane" key={activity} custom={actDirRef.current} {...paneSlide}>
-            {activity === 'collections' && (
-              <>
-                <div className="tree-search-wrap">
-                  <JbIcon name="search" size={13} />
-                  <input
-                    className="tree-search"
-                    placeholder="搜索集合 / 请求 / 方法…"
-                    value={colFilter}
-                    onChange={(e) => setColFilter(e.target.value)}
-                  />
-                </div>
-                <CollectionTree {...props} filter={colFilter} reveal={reveal} collapseTick={collapseTick} />
-              </>
-            )}
-
             {activity === 'env' && (
               <div
                 className={`env-drop-zone ${envDragOver ? 'drag-over' : ''}`}
@@ -316,8 +303,17 @@ export default function Sidebar(props) {
       )}
       </AnimatePresence>
 
+      <CollectionsPopover
+        {...props}
+        open={!!collectionsOpen}
+        barRef={barRef}
+        btnRef={colBtnRef}
+        onClose={onCloseCollections}
+        reveal={reveal}
+      />
+
       {/* 侧栏宽度拖拽手柄：悬停/拖拽时高亮为强调色 */}
-      {panelOpen && (
+      {showPanel && (
         <div
           className={`panel-resizer ${resizing ? 'dragging' : ''}`}
           title="拖拽调整面板宽度"

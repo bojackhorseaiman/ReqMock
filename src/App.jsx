@@ -70,6 +70,7 @@ import {
 import { historyMatches, findSameEndpoint, uriKey } from './utils/endpointUtil.js';
 import SameEndpointMenu from './components/SameEndpointMenu.jsx';
 import BatchEditModal from './components/BatchEditModal.jsx';
+import MoveToModal from './components/MoveToModal.jsx';
 import { updateNode as updateNodeUtil, moveFolder as moveFolderUtil, regenerateIds as regenerateIdsUtil, findRequestAncestorIds as findAncestorsUtil } from './utils/collectionUtil.js';
 import { collectRunnableRequests } from './utils/runnerUtil.js';
 
@@ -274,9 +275,15 @@ export default function App() {
 
 
 
-  const [activity, setActivity] = useState('collections'); // 活动栏当前项
+  const [activity, setActivity] = useState('env'); // 活动栏当前项（「API 集合」是浮层，不占侧栏）
 
-  const [panelOpen, setPanelOpen] = useState(true); // 导航面板展开状态
+  const [panelOpen, setPanelOpen] = useState(false); // 导航面板展开状态
+
+  // 「API 集合」浮层开关
+  const [collectionsOpen, setCollectionsOpen] = useState(false);
+
+  // 「移动到…」弹窗：{ id, kind: 'request' | 'folder' }
+  const [moveTarget, setMoveTarget] = useState(null);
 
   // 「在集合中定位当前请求」信号：tick 递增一次即触发一次定位（同一请求连点两次也要生效）
   const [reveal, setReveal] = useState({ reqId: null, tick: 0 });
@@ -413,6 +420,8 @@ export default function App() {
 
   const handleActivity = (key) => {
 
+    if (key === 'collections') { setCollectionsOpen((v) => !v); return; }
+
     if (key === activity) setPanelOpen((v) => !v);
 
     else { setActivity(key); setPanelOpen(true); }
@@ -433,8 +442,7 @@ export default function App() {
       showToast('该请求尚未保存到集合（Ctrl+S 保存后可定位）', 'warn');
       return;
     }
-    setActivity('collections');
-    setPanelOpen(true);
+    setCollectionsOpen(true);
     setReveal((r) => ({ reqId: activeRequest.id, tick: r.tick + 1 }));
   };
 
@@ -1542,6 +1550,9 @@ export default function App() {
   const openIdsKey = tabs.filter((t) => t.kind === 'request' && t.request).map((t) => t.request.id).join(',');
   const openRequestIds = useMemo(() => (openIdsKey ? openIdsKey.split(',') : []), [openIdsKey]);
 
+  const sendingKey = tabs.filter((t) => t.kind === 'request' && t.request && t.sending).map((t) => t.request.id).join(',');
+  const sendingRequestIds = useMemo(() => (sendingKey ? sendingKey.split(',') : []), [sendingKey]);
+
   /** 可用于对比的响应：标签里已有的完整响应优先，其次最近一次发送的历史快照（只保留前 20KB） */
   const responseFor = (req) => {
     if (!req) return null;
@@ -1671,6 +1682,33 @@ export default function App() {
   const handleOpenSameEndpointFromTree = (req) => {
     handleOpenRequest(req);
     setSameEpSignal({ reqId: req.id, tick: Date.now() });
+  };
+
+  /** 浮层卡片「重命名」：改集合里的请求名，已打开的标签同步改名 */
+  const handleRenameRequestNode = (reqId) => {
+    const src = findRequestById(collections, reqId);
+    if (!src) return;
+    setPrompt({
+      title: '重命名请求', label: '名称', defaultValue: src.name || '',
+      onConfirm: (name) => {
+        if (name === src.name) return;
+        setCollections((prev) => {
+          const cur = findRequestById(prev, reqId);
+          return cur ? upsertRequestById(prev, { ...cur, name }).tree : prev;
+        });
+        setTabs((ts) => ts.map((t) => (t.kind === 'request' && t.request && t.request.id === reqId ? { ...t, request: { ...t.request, name } } : t)));
+      }
+    });
+  };
+
+  /** 「移动到…」：确认后移动请求 / 文件夹 */
+  const handleMoveToConfirm = (targetNodeId, label) => {
+    const t = moveTarget;
+    setMoveTarget(null);
+    if (!t) return;
+    if (t.kind === 'folder') handleMoveFolder(t.id, targetNodeId);
+    else handleMoveRequest(t.id, targetNodeId);
+    showToast(`已移动到 ${label}`, 'success');
   };
 
   const handleTogglePin = (id) => {
@@ -2416,7 +2454,8 @@ export default function App() {
 
         const target = panelByFn[k];
 
-        if (target) { e.preventDefault(); setActivity(target); setPanelOpen(true); }
+        if (target === 'collections') { e.preventDefault(); setCollectionsOpen((v) => !v); }
+        else if (target) { e.preventDefault(); setActivity(target); setPanelOpen(true); }
 
       }
 
@@ -3752,6 +3791,12 @@ export default function App() {
         pinnedIds={pinnedRequestIds}
         openRequestIds={openRequestIds}
         lastSendMap={lastSendMap}
+        sendingRequestIds={sendingRequestIds}
+        collectionsOpen={collectionsOpen}
+        onToggleCollections={() => setCollectionsOpen((v) => !v)}
+        onCloseCollections={() => setCollectionsOpen(false)}
+        onRenameRequestNode={handleRenameRequestNode}
+        onMoveToNode={(id, kind) => setMoveTarget({ id, kind })}
 
         onExportCollection={handleExportCollection}
 
@@ -4562,6 +4607,15 @@ export default function App() {
 
         <CurlImportModal onConfirm={handleCurlImport} onClose={() => setModal(null)} />
 
+      )}
+
+      {moveTarget && (
+        <MoveToModal
+          collections={collections}
+          target={moveTarget}
+          onMove={handleMoveToConfirm}
+          onClose={() => setMoveTarget(null)}
+        />
       )}
 
       {batchEdit && (

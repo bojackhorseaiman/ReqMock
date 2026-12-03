@@ -37,7 +37,7 @@ export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, 
       if (rootRef.current && rootRef.current.contains(t)) return;
       if (t.closest('[data-ai-trigger]')) return;
       // 弹窗 / 右键菜单等浮层里的操作不算点外部
-      if (t.closest('.modal-overlay, .context-menu, .toast, [role="dialog"], [role="menu"]')) return;
+      if (t.closest('.modal-mask, .context-menu, .toast, [role="dialog"], [role="menu"]')) return;
       if (dismissRef.current) dismissRef.current();
     };
     const onKey = (e) => {

@@ -41,12 +41,11 @@ export const modalPop = {
   transition: { duration: 0.16, ease: 'easeOut' }
 };
 
-/** Toast 底部上滑（x 固定 -50% 保持水平居中，避免覆盖 CSS 定位） */
+/** Toast：macOS 通知横幅，从右上角弹簧滑入、向右滑出 */
 export const toastSlide = {
-  initial: { opacity: 0, y: 12, x: '-50%' },
-  animate: { opacity: 1, y: 0, x: '-50%' },
-  exit: { opacity: 0, y: 8, x: '-50%' },
-  transition: { duration: 0.18, ease: 'easeOut' }
+  initial: { opacity: 0, x: 48, scale: 0.98 },
+  animate: { opacity: 1, x: 0, scale: 1, transition: { type: 'spring', stiffness: 420, damping: 32, mass: 0.9 } },
+  exit: { opacity: 0, x: 56, transition: { duration: 0.2, ease: [0.4, 0, 1, 1] } }
 };
 
 /** 通知中心弹层升起 */
