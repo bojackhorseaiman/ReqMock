@@ -131,6 +131,27 @@ const TASKS = {
       'JSON 结构：{"verdict":"consistent|acceptable|inconsistent","summary":"一句话结论","groups":[{"type":"added|removed|changed|list|type","title":"简述","paths":["$.a.b"],"impact":"high|medium|low","note":"原因判断与影响"}],"ignorable":[{"path":"$.x","reason":"为何可忽略"}],"suggestions":["下一步要核对的具体参数/接口/环境"]}'
     ].join('\n'),
     user: (c) => formatDiffContext(c)
+  },
+
+  /** 用自然语言查响应：模型只写表达式，在本地沙箱对完整响应执行（完整数据不发给模型） */
+  'resp-query': {
+    title: 'AI 查询响应',
+    system: [
+      '根据用户的自然语言问题，为给定的 JSON 响应写一个 JavaScript 箭头函数表达式 data => ...，data 是完整的响应 JSON（即字段结构中的 $）。',
+      '表达式会在本地隔离环境中对完整数据执行：只能用纯同步 JS（Array / Object / JSON / Math / String / Number / Date / RegExp），不能用 require、process、fetch、eval、async/await。',
+      '字段路径以【字段结构】为准，[] 表示数组元素，括号内是数组长度；样例只截取了部分数据，不要依据样例推断数量或枚举全部取值。',
+      '对可能缺失的中间字段用 ?. 和 ?? 防御；字符串比较时注意数字与字符串类型（必要时 String(x) 统一）。',
+      '返回值必须可 JSON 序列化：筛选类返回数组（保留整条记录或问题关心的关键字段），计数类返回数字，分组统计返回对象；问题含“前 N 个”时用 slice。',
+      '问题含糊时选最合理的解释并在 explain 中说明。说明文字控制在 80 字内。',
+      'JSON 结构：{"expr":"data => ...","returns":"array|number|object|string|boolean","explain":"一句话说明表达式做了什么"}'
+    ].join('\n'),
+    user: (c) => [
+      `【问题】${c.question || ''}`,
+      `【响应】Content-Type: ${c.contentType || '未知'}，大小 ${c.sizeChars || 0} 字符`,
+      '【字段结构】（$ 即 data）',
+      ...(c.fields || []),
+      `【结构样例】${JSON.stringify(c.sample)}`
+    ].join('\n')
   }
 };
 

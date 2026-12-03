@@ -12,6 +12,7 @@ import {
 } from './JsonExplorer.jsx';
 import { JbIcon } from './Icons.jsx';
 import AiDiffExplain from './AiDiffExplain.jsx';
+import AiResponseQuery from './AiResponseQuery.jsx';
 
 /** 体内搜索最大命中数 */
 const SEARCH_MAX_HITS = 5000;
@@ -691,6 +692,7 @@ export default function ResponsePanel({
             ))}
           </div>
           <span className="flex-spacer" />
+          <AiResponseQuery response={response} />
           <button
             className={searchOpen ? 'icon-btn on' : 'icon-btn'}
             title="在响应体中搜索"

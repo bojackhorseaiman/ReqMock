@@ -17,9 +17,10 @@ import { splitAiText } from '../utils/aiContext.js';
  * @param {function} [renderResult] (result) => ReactNode
  * @param {function} [copyText]     (result, prose) => string，自定义「复制」内容
  * @param {string}   [copyLabel]    复制按钮文案
+ * @param {ReactNode} [top]         标题下方的固定区域（如提问输入框）
  * @param {ReactNode} [footer]      结果下方的附加区域（如本地执行结果）
  */
-export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, applyLabel = '应用', renderResult, copyText, copyLabel = '复制', footer }) {
+export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, applyLabel = '应用', renderResult, copyText, copyLabel = '复制', top, footer }) {
   const [copied, setCopied] = useState(false);
   const { status, text, result, error } = task;
   const { prose } = splitAiText(text);
@@ -56,6 +57,8 @@ export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, 
         <span className="flex-spacer" />
         <button className="icon-btn" title="关闭" onClick={onClose}><JbIcon name="close" size={14} /></button>
       </div>
+
+      {top && <div className="ai-drawer-top">{top}</div>}
 
       <div className="ai-drawer-body">
         {error && <div className="ai-drawer-error">{error}</div>}

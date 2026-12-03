@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('api', {
   aiAnalyze: (arg) => ipcRenderer.invoke('ai:analyze', arg),
   // 通用 AI 任务：{ id, kind, context, ai? } → { ok, text, result, error, aborted }
   aiTask: (arg) => ipcRenderer.invoke('ai:task', arg),
+  // 本地沙箱执行响应查询表达式：{ expr, body } → { ok, json, type, count, ms, truncated, error }
+  aiEval: (arg) => ipcRenderer.invoke('ai:eval', arg),
   aiAbort: (id) => ipcRenderer.invoke('ai:abort', id),
   onAiDelta: (callback) => {
     const listener = (event, payload) => callback(payload);

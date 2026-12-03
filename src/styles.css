@@ -12146,3 +12146,39 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
 .aid-ign { display: flex; gap: 8px; font-size: 12px; line-height: 1.5; }
 .aid-ign code { font-family: var(--font-mono); color: var(--text-dim); flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aid-sugg { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.6; }
+
+/* ===== AI 查询响应 ===== */
+.ai-drawer-top { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.ai-query-btn { display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 8px; font-size: 12px; }
+.ai-query-btn svg { color: var(--accent); }
+.aiq-ask { display: flex; gap: 8px; }
+.aiq-input { flex: 1; min-width: 0; padding: 6px 10px; font-size: 13px; }
+.aiq-ask .btn-primary { font-size: 12px; padding: 4px 14px; }
+.aiq-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+.aiq-chip {
+  padding: 2px 10px; border-radius: 999px; font-size: 12px;
+  color: var(--text-dim); background: var(--bg-hover); border: 1px solid var(--border);
+}
+.aiq-chip:hover { color: var(--text); border-color: var(--accent); }
+.aiq-plan { padding: 8px 10px; font-size: 12px; line-height: 1.6; color: var(--text); }
+.aiq-expr-box { display: flex; flex-direction: column; gap: 6px; }
+.aiq-label { font-size: 11px; color: var(--text-dim); }
+.aiq-label span { margin-left: 6px; opacity: 0.8; }
+.aiq-expr {
+  min-height: 64px; max-height: 180px; resize: vertical; padding: 8px 10px;
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
+}
+.aiq-row { display: flex; align-items: center; gap: 10px; }
+.aiq-row .btn-secondary { font-size: 12px; padding: 4px 12px; }
+.aiq-hint { font-size: 11px; color: var(--text-dim); }
+.aiq-result { border: 1px solid var(--border); border-radius: var(--radius-s); overflow: hidden; }
+.aiq-result-head { display: flex; align-items: center; gap: 8px; padding: 5px 10px; background: var(--bg-hover); border-bottom: 1px solid var(--border); font-size: 12px; }
+.aiq-result-title { font-weight: 600; }
+.aiq-badge { padding: 0 6px; border-radius: 3px; font-size: 11px; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+.aiq-meta { color: var(--text-dim); font-size: 11px; }
+.aiq-result-body {
+  margin: 0; padding: 8px 10px; max-height: 320px; overflow: auto;
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
+  white-space: pre-wrap; word-break: break-all; user-select: text;
+}
+.aiq-trunc { padding: 4px 10px 6px; }

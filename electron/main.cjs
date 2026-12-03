@@ -32,6 +32,7 @@ const { MockServer } = require('./mockServer.cjs');
 const { configureMetrics, readMetrics, historyToMetrics, normalizeRun, renderReportHTML, analyze, buildAiContext } = require('./metrics.cjs');
 const { chatStream, abortChat } = require('./aiAssist.cjs');
 const { redactContext, buildMessages, parseResult, getTask } = require('./aiPrompts.cjs');
+const { evalExpr } = require('./exprSandbox.cjs');
 const { WsManager } = require('./wsClient.cjs');
 const { SseManager } = require('./sseClient.cjs');
 const { Store } = require('./store.cjs');
@@ -281,6 +282,11 @@ function registerIpc() {
     });
     if (!r.ok) return r;
     return { ok: true, text: r.text, result: parseResult(r.text) };
+  });
+
+  // ---- 响应查询：在本地沙箱里对完整响应执行 data => ... 表达式（不依赖 AI 配置，手写表达式也可用） ----
+  ipcMain.handle('ai:eval', async (event, { expr, body } = {}) => {
+    try { return evalExpr(expr, body); } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
   });
 
 
