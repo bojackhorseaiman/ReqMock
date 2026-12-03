@@ -215,3 +215,49 @@ export function findGroupNodeForKey(collections, req) {
   const g = findVariantGroup(collections, req);
   return g ? g.node : null;
 }
+
+/**
+ * 同接口分组（优先当前文件夹）：同一接口可能散落在多个文件夹，按以下顺序选节点：
+ *   1) 请求本身所在的节点（已保存的请求）
+ *   2) 最近发送过的同接口请求所在的节点（history 为新→旧）
+ *   3) 树中第一个出现的节点
+ * 返回 { node, key, members } 或 null
+ */
+export function findVariantGroupFor(collections, req, history = []) {
+  if (!req) return null;
+  const key = uriKey(req);
+  if (!key || key === 'GET ') return null;
+  const nodes = [];
+  const walk = (n) => {
+    const members = (n.requests || []).filter((r) => uriKey(r) === key);
+    if (members.length > 0) nodes.push({ node: n, key, members });
+    for (const f of n.folders || []) walk(f);
+  };
+  for (const c of collections || []) walk(c);
+  if (nodes.length === 0) return null;
+  const own = nodes.find((g) => g.members.some((m) => m.id === req.id));
+  if (own) return own;
+  for (const h of history || []) {
+    const id = h && h.requestId;
+    if (!id) continue;
+    const hit = nodes.find((g) => g.members.some((m) => m.id === id));
+    if (hit) return hit;
+  }
+  return nodes[0];
+}
+
+const normText = (s) => String(s ?? '').trim();
+
+/** 内容是否相同（用于变体去重）：method + URL + body 类型 + body 都一致即视为同一个 */
+export function sameRequestContent(a, b) {
+  if (!a || !b) return false;
+  return (a.method || 'GET').toUpperCase() === (b.method || 'GET').toUpperCase()
+    && normText(a.url) === normText(b.url)
+    && (a.bodyType || 'none') === (b.bodyType || 'none')
+    && ((a.bodyType || 'none') === 'none' || normText(a.body) === normText(b.body));
+}
+
+/** 在成员中找与 req 内容相同的变体（排除 req 自身已保存的那一条） */
+export function findDuplicateVariant(members, req) {
+  return (members || []).find((m) => m && m.id !== (req && req.id) && sameRequestContent(m, req)) || null;
+}

@@ -67,7 +67,7 @@ import {
 
 } from './utils/collectionUtil.js';
 
-import { historyMatches, findVariantGroup, variantLabel } from './utils/endpointUtil.js';
+import { historyMatches, findVariantGroupFor, findDuplicateVariant, sameRequestContent, variantLabels } from './utils/endpointUtil.js';
 
 import { newEnvironment, buildVarMap, resolveRequest, mergeVariables } from './utils/envUtil.js';
 
@@ -1368,19 +1368,11 @@ export default function App() {
 
     }, ...prev].slice(0, 100));
 
-    // 聚合模式：发送尚未保存的请求时，若集合中已有同键（method+path）接口，则自动落为新变体
-    if (settings.workMode === 'endpoint') {
-      const alreadySaved = findRequestById(collections, reqSnapshot.id);
-      if (!alreadySaved) {
-        const group = findVariantGroup(collections, reqSnapshot);
-        if (group) {
-          const req = { ...reqSnapshot, variantName: variantLabel(reqSnapshot) };
-          setCollections((prev) => updateNode(prev, group.node.id, (node) => ({
-            ...node,
-            requests: [...(node.requests || []), req]
-          })));
-          pushNotice(`聚合模式：已自动存为变体「${variantLabel(reqSnapshot)}」`, 'success');
-        }
+    // 聚合模式：发送尚未保存的请求时，若集合中已有同键（method+path）接口，不再自动保存，
+    // 只在标签上打一个提示标记，由编辑器变体栏询问是否「存为变体」（重复内容在变体栏实时判定）
+    if (settings.workMode === 'endpoint' && !findRequestById(collections, reqSnapshot.id)) {
+      if (findVariantGroupFor(collections, reqSnapshot, history)) {
+        patchTab(tabId, { variantHint: true });
       }
     }
 
@@ -1528,10 +1520,12 @@ export default function App() {
 
   // ---- 聚合模式（Endpoint Mode）：变体切换 / 存为变体 / 历史应用 ----
 
-  // 当前接口的同键成员（纯派生，不落库）；空数组 = 尚无同键接口
-  const activeVariants = settings.workMode === 'endpoint' && activeRequest
-    ? ((findVariantGroup(collections, activeRequest) || {}).members || [])
-    : [];
+  // 当前接口的同键分组（纯派生，不落库）：优先当前请求所在文件夹，其次最近发送过的那个文件夹
+  const activeVariantGroup = settings.workMode === 'endpoint' && activeRequest
+    ? findVariantGroupFor(collections, activeRequest, history)
+    : null;
+  const activeVariants = activeVariantGroup ? activeVariantGroup.members : [];
+  const activeRequestSaved = !!(activeRequest && findRequestById(collections, activeRequest.id));
 
   // 当前标签的最近发送记录，供「历史」页签（作用域随工作模式变化）
   // 聚合：同接口（method+path）的所有变体发送；经典：这条请求记录自己的发送
@@ -1539,37 +1533,59 @@ export default function App() {
     ? history.filter((h) => historyMatches(h, activeRequest, settings.workMode)).slice(0, 20)
     : [];
 
-  /** 切换变体：目标已在某标签打开则聚焦；当前标签干净且已保存则原位替换，否则新开标签 */
+  /** 切换变体：目标已在某标签打开则聚焦；当前标签干净且已保存则原位替换，否则新开标签（保留草稿） */
   const handleSwitchVariant = (v) => {
     if (!v || (activeRequest && v.id === activeRequest.id)) return;
     const existing = tabs.find((t) => t.kind === 'request' && t.request.id === v.id);
     if (existing) { setActiveTabId(existing.id); return; }
     const curSaved = activeRequest && !!findRequestById(collections, activeRequest.id);
     if (curTab.kind === 'request' && curSaved && !isTabDirty(curTab)) {
-      patchTab(curTab.id, { request: normalizeOpenedRequest(normalizeRequest(v)), response: null, scriptResult: null });
+      patchTab(curTab.id, { request: normalizeOpenedRequest(normalizeRequest(v)), response: null, scriptResult: null, variantHint: null });
     } else {
       handleOpenRequest(v);
     }
   };
 
-  /** 存为变体：当前内容克隆为新记录（新 id）落入同键组所在节点；无同键组时走常规保存弹窗 */
+  /**
+   * 存为变体：落到同接口分组所在文件夹（当前文件夹优先），无同键分组时走常规保存弹窗。
+   * - 与已有变体内容相同（method+URL+body）→ 不重复保存
+   * - 未保存的请求 → 直接以自身 id 保存，标签随即变为已保存
+   * - 已保存且改过的请求 → 另存为新变体（新 id），标签切到新变体，原变体保持不变
+   */
   const handleSaveVariant = () => {
     if (!activeRequest) return;
-    const group = findVariantGroup(collections, activeRequest);
+    const group = findVariantGroupFor(collections, activeRequest, history);
     if (!group) { setModal({ type: 'save' }); return; }
+    const savedSelf = findRequestById(collections, activeRequest.id);
+    if (savedSelf && sameRequestContent(savedSelf, activeRequest)) {
+      showToast('内容与已保存的变体一致，无需另存', 'warn');
+      return;
+    }
+    const dup = findDuplicateVariant(group.members, activeRequest);
+    if (dup) {
+      const dupLabel = variantLabels(group.members).get(dup.id) || dup.name || dup.url;
+      showToast(`与已有变体「${dupLabel}」内容相同，未重复保存`, 'warn');
+      patchTab(curTab.id, { variantHint: null });
+      return;
+    }
     const base = group.members.find((m) => m.id === activeRequest.id) || group.members[0];
     const req = normalizeRequest({
       ...activeRequest,
-      id: uuid(),
-      name: base.name || activeRequest.name || '',
-      variantName: variantLabel(activeRequest)
+      id: savedSelf ? uuid() : activeRequest.id,
+      name: activeRequest.name || base.name || '',
+      variantName: ''
     });
     setCollections((prev) => updateNode(prev, group.node.id, (node) => ({
       ...node,
       requests: [...(node.requests || []), req]
     })));
-    showToast(`已存为变体「${variantLabel(req)}」`, 'success');
+    patchTab(curTab.id, { request: req, variantHint: null });
+    const label = variantLabels([...group.members, req]).get(req.id) || req.name;
+    showToast(`已存为变体「${label}」`, 'success');
   };
+
+  /** 忽略「存为变体」提示 */
+  const handleDismissVariantHint = () => patchTab(curTab.id, { variantHint: null });
 
 
   const handleOpenRequest = (req) => {
@@ -3883,6 +3899,12 @@ export default function App() {
                     onSwitchVariant={handleSwitchVariant}
 
                     onSaveVariant={handleSaveVariant}
+
+                    variantHint={!!curTab.variantHint}
+
+                    requestSaved={activeRequestSaved}
+
+                    onDismissVariantHint={handleDismissVariantHint}
 
                     requestHistory={editorHistory}
 

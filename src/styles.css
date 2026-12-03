@@ -11733,6 +11733,24 @@ body::after {
 
 .variant-dot.method-DELETE { background: var(--red); }
 
+/* 变体栏：单行，胶囊区横向滚动（隐藏滚动条，滚轮横移），右侧固定操作区 */
+.variant-bar { flex-wrap: nowrap; padding: 7px 14px 2px; min-width: 0; }
+.variant-scroll {
+  display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 1px 0;
+}
+.variant-scroll::-webkit-scrollbar { display: none; height: 0; }
+.variant-scroll .variant-pill { flex-shrink: 0; }
+.variant-pill.same { border-style: dashed; border-color: var(--orange); color: var(--text); }
+.variant-pill:disabled { opacity: 0.45; cursor: default; }
+.variant-pill:disabled:hover { color: var(--accent); border-color: var(--border); }
+.variant-actions { display: flex; align-items: center; flex-shrink: 0; }
+.variant-actions .variant-pill-new { font-family: inherit; }
+.variant-note { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); white-space: nowrap; }
+.variant-note .btn-text { font-size: 12px; padding: 2px 4px; }
+.variant-note-hint { color: var(--text); }
+.variant-save-btn { font-size: 12px; padding: 3px 10px; }
+
 .editor-history { padding: 4px 2px; }
 
 /* ==== 请求/接口分析统计条（历史页签与接口分析工具页共用） ==== */

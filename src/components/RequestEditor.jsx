@@ -16,11 +16,100 @@ import { applyPresetToParams } from '../utils/paramPresets.js';
 import { diffJson, parseSnapJson, fmtDiffValue } from '../utils/responseDiff.js';
 import { SCRIPT_TEMPLATES } from '../utils/scriptTemplates.js';
 import { diffRequests, describeChange, changeLabel, shortenValue } from '../utils/requestDelta.js';
+import { variantLabels, findDuplicateVariant, sameRequestContent } from '../utils/endpointUtil.js';
 
 import { HeaderPresetsModal } from './Modals.jsx';
 import { ParamPresetsModal } from './Modals.jsx';
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
+
+/**
+ * 聚合模式变体栏（编辑器顶部）：同接口变体胶囊（单行横向滚动）+「＋存为变体」。
+ * - 已保存且只有自己 1 个变体：不显示
+ * - 未保存的请求，集合里已有同接口：显示已有变体；发送过则提示「存为变体？」
+ * - 内容与某个已有变体完全相同：不允许重复保存，提供「切换到它」
+ */
+function VariantBar({ variants, request, activeRequestId, requestSaved, hint, onSwitch, onSave, onDismiss }) {
+  const scrollRef = useRef(null);
+  const list = variants || [];
+  const show = requestSaved ? list.length >= 2 : list.length >= 1;
+  const labels = show ? variantLabels(list) : new Map();
+  const dup = show ? findDuplicateVariant(list, request) : null;
+  const savedSelf = list.find((v) => v.id === (request && request.id));
+  const edited = !!(savedSelf && !sameRequestContent(savedSelf, request));
+
+  // 当前变体滚动到可见区域
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return;
+    const on = box.querySelector('.variant-pill.on');
+    if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeRequestId, list.length]);
+
+  // 纵向滚轮映射为横向滚动
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return undefined;
+    const onWheel = (e) => {
+      if (box.scrollWidth <= box.clientWidth) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { box.scrollLeft += e.deltaY; e.preventDefault(); }
+    };
+    box.addEventListener('wheel', onWheel, { passive: false });
+    return () => box.removeEventListener('wheel', onWheel);
+  }, [show]);
+
+  if (!show) return null;
+
+  const dupLabel = dup ? (labels.get(dup.id) || dup.name || dup.url) : '';
+  let saveTitle = '把当前内容存为同接口的一个新变体';
+  if (dup) saveTitle = `与已有变体「${dupLabel}」内容相同，无需重复保存`;
+  else if (requestSaved && !edited) saveTitle = '内容未修改，改动参数或 Body 后可另存为新变体';
+
+  return (
+    <div className="variant-bar">
+      <span className="variant-bar-label">变体 {list.length}</span>
+      <div className="variant-scroll" ref={scrollRef}>
+        {list.map((v) => {
+          const label = labels.get(v.id) || v.name || v.url;
+          const on = v.id === activeRequestId;
+          return (
+            <button
+              key={v.id}
+              type="button"
+              className={`variant-pill${on ? ' on' : ''}${dup && dup.id === v.id ? ' same' : ''}`}
+              title={`${label}\n${v.url}${on && edited ? '\n（当前有未保存的修改）' : ''}`}
+              onClick={() => onSwitch && onSwitch(v)}
+            >
+              {label}{on && edited ? ' *' : ''}
+            </button>
+          );
+        })}
+      </div>
+      <div className="variant-actions">
+        {dup ? (
+          <span className="variant-note">
+            与「{dupLabel}」相同
+            <button type="button" className="btn-text" onClick={() => onSwitch && onSwitch(dup)}>切换到它</button>
+          </span>
+        ) : hint && !requestSaved ? (
+          <span className="variant-note variant-note-hint">
+            这是同接口的新参数组合，存为变体？
+            <button type="button" className="btn-primary variant-save-btn" onClick={onSave}>存为变体</button>
+            <button type="button" className="btn-text" onClick={onDismiss}>忽略</button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="variant-pill variant-pill-new"
+            title={saveTitle}
+            disabled={requestSaved && !edited}
+            onClick={onSave}
+          >＋ 存为变体</button>
+        )}
+      </div>
+    </div>
+  );
+}
 /** 页签顺序：切换时据目标位置决定抽拉方向（Body 紧随 Params，高频页签前置） */
 const TAB_ORDER = ['params', 'body', 'headers', 'history', 'auth', 'script', 'settings', 'doc', 'examples'];
 /** 常驻页签：无论容器多窄都不收进「更多」菜单、不让位给当前页签 */
@@ -323,7 +412,7 @@ export function RequestBar({ request, sending, error, varNames = [], varMap = nu
  * URL 中的 query 与 Params 表格双向自动同步；form 类型 Body 以键值表格编辑；
  * multipart 支持文件上传；值输入支持 {{变量}} 自动补全
  */
-export default function RequestEditor({ request, varNames = [], varMap = {}, ownerCollection = null, onChange, onExampleToMock, headerPresets = [], onChangeHeaderPresets, paramPresets = [], onChangeParamPresets, fontSize, tabSize, wordWrap, showLineNumbers, workMode = 'classic', variants = [], activeRequestId = null, onSwitchVariant, onSaveVariant, requestHistory = [] }) {
+export default function RequestEditor({ request, varNames = [], varMap = {}, ownerCollection = null, onChange, onExampleToMock, headerPresets = [], onChangeHeaderPresets, paramPresets = [], onChangeParamPresets, fontSize, tabSize, wordWrap, showLineNumbers, workMode = 'classic', variants = [], activeRequestId = null, onSwitchVariant, onSaveVariant, variantHint = false, requestSaved = true, onDismissVariantHint, requestHistory = [] }) {
   // 当前活动页签
   const [tab, setTabRaw] = useState('params');
   const [tabDir, setTabDir] = useState(1); // 滑动方向：目标页签在右侧为 1，左侧为 -1
@@ -711,6 +800,18 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
 
   return (
     <div className="request-editor">
+      {workMode === 'endpoint' && (
+        <VariantBar
+          variants={variants}
+          request={request}
+          activeRequestId={activeRequestId}
+          requestSaved={requestSaved}
+          hint={variantHint}
+          onSwitch={onSwitchVariant}
+          onSave={onSaveVariant}
+          onDismiss={onDismissVariantHint}
+        />
+      )}
       <div className="editor-tabs" ref={tabsRowRef}>
         {visibleDefs.map(renderTabBtn)}
         {hiddenDefs.length > 0 && (
