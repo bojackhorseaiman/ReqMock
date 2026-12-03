@@ -104,8 +104,8 @@ export default function SettingsPage({ settings, onChange, onBackup, onRestore, 
                   value={settings.treeDensity || 'compact'}
                   onChange={(e) => onChange({ treeDensity: e.target.value })}
                 >
-                  <option value="compact">紧凑（24px）</option>
-                  <option value="standard">标准（28px）</option>
+                  <option value="compact">紧凑（26px）</option>
+                  <option value="standard">标准（30px）</option>
                 </select>
               </div>
             </div>

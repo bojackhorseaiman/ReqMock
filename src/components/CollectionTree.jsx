@@ -288,7 +288,7 @@ export default function CollectionTree(props) {
 
       {!props.importing && pinnedRows.length > 0 && (
         <>
-          <div className="tree-sec"><JbIcon name="pin" size={10} />置顶</div>
+          <div className="tree-sec"><JbIcon name="pin" size={12} />置顶</div>
           {pinnedRows.map(({ req, parentName }) => (
             <RequestRow key={'pin-' + req.id} t={t} req={req} pinnedRow parentName={parentName} />
           ))}
@@ -562,7 +562,7 @@ function RequestRow({ t, req, node, guides, pinnedRow = false, parentName }) {
             onClick={(e) => { e.stopPropagation(); t.hideTip(); if (t.onOpenSameEndpoint) t.onOpenSameEndpoint(req); }}
           >×{info.same}</span>
         )}
-        {info.hard && <span className="tree-hard"><JbIcon name="earth" size={11} /></span>}
+        {info.hard && <span className="tree-hard"><JbIcon name="earth" size={13} /></span>}
         {info.last && <span className={`tree-dot ${okStatus(info.last.status) ? 'ok' : 'bad'}`} />}
       </span>
       <span className="tree-actions" onClick={(e) => e.stopPropagation()}>
