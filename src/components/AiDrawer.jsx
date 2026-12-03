@@ -15,16 +15,19 @@ import { splitAiText } from '../utils/aiContext.js';
  * @param {function} [onApply]      (result) => void
  * @param {string}   [applyLabel]   应用按钮文案
  * @param {function} [renderResult] (result) => ReactNode
+ * @param {function} [copyText]     (result, prose) => string，自定义「复制」内容
+ * @param {string}   [copyLabel]    复制按钮文案
  * @param {ReactNode} [footer]      结果下方的附加区域（如本地执行结果）
  */
-export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, applyLabel = '应用', renderResult, footer }) {
+export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, applyLabel = '应用', renderResult, copyText, copyLabel = '复制', footer }) {
   const [copied, setCopied] = useState(false);
   const { status, text, result, error } = task;
   const { prose } = splitAiText(text);
   const running = status === 'running';
 
   const copy = async () => {
-    const body = result ? `${prose}\n\n${JSON.stringify(result, null, 2)}` : prose;
+    const body = copyText && result ? copyText(result, prose)
+      : result ? `${prose}\n\n${JSON.stringify(result, null, 2)}` : prose;
     try {
       await navigator.clipboard.writeText(body);
       setCopied(true);
@@ -75,7 +78,7 @@ export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, 
         {running
           ? <button className="btn-secondary" onClick={task.stop}>停止</button>
           : <button className="btn-secondary" onClick={task.retry} disabled={status === 'idle'}>重试</button>}
-        <button className="btn-secondary" onClick={copy} disabled={!prose && !result}>{copied ? '已复制' : '复制'}</button>
+        <button className="btn-secondary" onClick={copy} disabled={running || (!prose && !result)}>{copied ? '已复制' : copyLabel}</button>
         <span className="flex-spacer" />
         {onApply && <button className="btn-primary" disabled={running || !result} onClick={() => onApply(result)}>{applyLabel}</button>}
       </div>

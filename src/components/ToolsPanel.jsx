@@ -8,6 +8,7 @@ import { diffLines, diffStats, similarity, alignSideBySide } from '../utils/diff
 import { diffRequests, describeChange, changeLabel, shortenValue } from '../utils/requestDelta.js';
 import { diffJson, parseSnapJson, fmtDiffValue } from '../utils/responseDiff.js';
 import AiPanel from './AiPanel.jsx';
+import AiDiffExplain from './AiDiffExplain.jsx';
 import { JbIcon } from './Icons.jsx';
 
 /** 工具清单：侧栏工具箱展示，每个工具在主区以独立标签页打开 */
@@ -256,6 +257,13 @@ function DiffTool() {
           <button className={`seg-btn ${view === 'unified' ? 'active' : ''}`} onClick={() => setView('unified')}>统一视图</button>
         </div>
         <div className="diff-toolbar-right">
+          <AiDiffExplain
+            left={left}
+            right={right}
+            leftLabel="左侧（原始/旧）"
+            rightLabel="右侧（对比/新）"
+            disabled={!left.trim() || !right.trim() || (stats && stats.added === 0 && stats.removed === 0)}
+          />
           <label className="inline-label"><input type="checkbox" checked={ignoreWs} onChange={(e) => setIgnoreWs(e.target.checked)} />忽略空白</label>
           <label className="inline-label"><input type="checkbox" checked={fmtJson} onChange={(e) => setFmtJson(e.target.checked)} />格式化 JSON</label>
           <label className="inline-label"><input type="checkbox" checked={collapsed} onChange={(e) => setCollapsed(e.target.checked)} />折叠相同行</label>

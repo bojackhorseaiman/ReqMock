@@ -11,6 +11,7 @@ import {
   JsonNodeExplorer, describeJsonValue, formatBytes, isContainer, pathSeg, resolveExplorer, scalarText, utf8Len
 } from './JsonExplorer.jsx';
 import { JbIcon } from './Icons.jsx';
+import AiDiffExplain from './AiDiffExplain.jsx';
 
 /** 体内搜索最大命中数 */
 const SEARCH_MAX_HITS = 5000;
@@ -853,7 +854,7 @@ export default function ResponsePanel({
             )}
           </div>
         )}
-        {tab === 'body' && view === 'diff' && <DiffView response={response} bases={diffBases} />}
+        {tab === 'body' && view === 'diff' && <DiffView response={response} bases={diffBases} onToast={onToast} />}
         {tab === 'headers' && (
           <table className="headers-table">
             <tbody>
@@ -1057,7 +1058,7 @@ function tryPretty(text) {
 }
 
 /** Diff 视图：当前响应与本标签历史响应逐行对比，可切换对比基准 */
-function DiffView({ response, bases }) {
+function DiffView({ response, bases, onToast }) {
   const [baseId, setBaseId] = useState(bases.length ? bases[0].id : null);
   const base = bases.find((h) => h.id === baseId) || bases[0] || null;
 
@@ -1080,6 +1081,15 @@ function DiffView({ response, bases }) {
         <span className="diff-stat diff-stat-add">+{stats.added}</span>
         <span className="diff-stat diff-stat-del">−{stats.removed}</span>
         {stats.added === 0 && stats.removed === 0 && <span className="meta">内容完全一致</span>}
+        <span className="flex-spacer" />
+        <AiDiffExplain
+          left={base.response.body}
+          right={response.body}
+          leftLabel={`历史响应 ${base.time}`}
+          rightLabel="当前响应"
+          disabled={stats.added === 0 && stats.removed === 0}
+          onToast={onToast}
+        />
       </div>
       <pre className="diff-body">
         {diff.map((d, i) => (

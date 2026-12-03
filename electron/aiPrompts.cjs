@@ -40,10 +40,40 @@ function redactUrl(url, keys) {
   return url.slice(0, qi + 1) + masked + (hi < 0 ? '' : url.slice(hi));
 }
 
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** 文本中的结构化键值脱敏："key": value / key=value / Key: value（行首） */
+function redactText(s, keys) {
+  const lower = s.toLowerCase();
+  let out = s;
+  for (const k of keys) {
+    if (!lower.includes(k)) continue;
+    const e = escRe(k);
+    out = out
+      .replace(new RegExp(`("${e}"\\s*:\\s*)("(?:[^"\\\\]|\\\\.)*"|[^,}\\]\\s]+)`, 'gi'), `$1"${MASK}"`)
+      .replace(new RegExp(`([?&]${e}=)[^&\\s"]*`, 'gi'), `$1${MASK}`)
+      .replace(new RegExp(`(^|\\n)([ +\\-]?\\s*${e}\\s*:\\s*)[^\\n]*`, 'gi'), `$1$2${MASK}`);
+  }
+  return out;
+}
+
+function redactString(s, keys) {
+  if (/^https?:\/\/.+\?/.test(s)) return redactUrl(s, keys);
+  return redactText(s, keys);
+}
+
+/** 差异示例 { at: '$.data.deviceId', old, new }：按路径末段字段名判断 */
+function lastSegment(path) {
+  const seg = String(path).split('.').pop() || '';
+  return seg.replace(/\[\]$/, '').toLowerCase();
+}
+
 /** 深度脱敏：返回新对象，不修改入参 */
 function redactDeep(value, keys, depth = 0) {
-  if (depth > 40 || value === null || typeof value !== 'object') {
-    return typeof value === 'string' && /^https?:\/\/.+\?/.test(value) ? redactUrl(value, keys) : value;
+  if (typeof value === 'string') return redactString(value, keys);
+  if (depth > 40 || value === null || typeof value !== 'object') return value;
+  if (!Array.isArray(value) && typeof value.at === 'string' && ('old' in value || 'new' in value) && keys.has(lastSegment(value.at))) {
+    return { ...value, old: MASK, new: MASK };
   }
   if (Array.isArray(value)) {
     return value.map((item) => {
@@ -86,8 +116,53 @@ const TASKS = {
     title: 'AI 连接测试',
     system: '这是一次连通性测试。用一句话确认你已就绪，并说明你是哪个模型。JSON 结构：{"ok": true, "model": "模型名称", "message": "一句话"}',
     user: (ctx) => `连通性测试，客户端版本 ${ctx && ctx.appVersion ? ctx.appVersion : 'dev'}。`
+  },
+
+  /** 新旧接口对比解读：差异已在本地算好，模型只做语义归纳与回归结论 */
+  'diff-explain': {
+    title: 'AI 对比解读',
+    system: [
+      '解读两份接口响应的差异，用于新老接口 / 重构前后的回归判断。通常左侧是旧接口或基准，右侧是新接口或当前结果。',
+      '差异已在本地精确算好（字段级差异按路径模式聚合、数组下标归一为 []、仅一侧存在的字段、列表按 id 比对的成员与顺序信号），不要逐条复述，要归纳语义：',
+      '1) 结构变化：新增 / 缺失字段及影响；2) 值变化：区分业务含义变化（状态、数量、过滤结果、排序策略）与可忽略的抖动（时间戳、traceId、签名、缓存时间、随机推荐、耗时）；',
+      '3) 列表差异：条数、成员、顺序——若 sameOrder=false 但成员一致，说明只是排序变化；4) 若涉及 _filter 字段，重点解读过滤条件差异；',
+      '5) 给出回归结论 verdict：consistent（无实质差异）/ acceptable（有差异但可解释、不影响业务）/ inconsistent（存在需修复或需确认的差异）。',
+      '说明文字控制在 300 字内。',
+      'JSON 结构：{"verdict":"consistent|acceptable|inconsistent","summary":"一句话结论","groups":[{"type":"added|removed|changed|list|type","title":"简述","paths":["$.a.b"],"impact":"high|medium|low","note":"原因判断与影响"}],"ignorable":[{"path":"$.x","reason":"为何可忽略"}],"suggestions":["下一步要核对的具体参数/接口/环境"]}'
+    ].join('\n'),
+    user: (c) => formatDiffContext(c)
   }
 };
+
+const j = (v) => JSON.stringify(v);
+
+/** 把 diff-explain 上下文组织成可读的分节文本（省 token，也便于模型对齐路径） */
+function formatDiffContext(c) {
+  const out = [`对比对象：左 = ${c.leftLabel || '旧/基准'}；右 = ${c.rightLabel || '新/当前'}`];
+  if (c.mode === 'text') {
+    const st = c.stats || {};
+    out.push(`【模式】文本对比（至少一侧不是 JSON）。新增 ${st.added || 0} 行，删除 ${st.removed || 0} 行。`);
+    out.push('【差异片段】（+ 右侧新增，- 左侧独有，… 省略相同内容）', c.hunks || '');
+    return out.join('\n');
+  }
+  const st = c.stats || {};
+  out.push(`【统计】字段级差异 ${st.diffCount || 0} 处，聚合为 ${st.patterns || 0} 类（已过滤 signatureServer、traceSign 等已知抖动字段）。`);
+  out.push('【差异聚合】路径 | 类型(added=右侧新增 removed=右侧缺失 changed=值变化 type=类型变化) | 次数 | 示例(旧 → 新)');
+  for (const g of c.diffGroups || []) {
+    const ex = (g.examples || []).map((e) => `${e.old} → ${e.new}`).join(' ; ');
+    out.push(`${g.path} | ${g.kind} | ${g.count} | ${ex}`);
+  }
+  if (c.truncatedGroups) out.push(`…另有 ${c.truncatedGroups} 类差异未列出`);
+  if ((c.arraySignals || []).length) {
+    out.push('【列表信号】lenOld/lenNew=条数，idKey=比对字段，onlyOld/onlyNew=仅一侧存在的条数，sameOrder=共同成员顺序是否一致');
+    for (const s of c.arraySignals) out.push(j(s));
+  }
+  if ((c.fieldsOnlyLeft || []).length) out.push(`【仅左侧存在的字段】${c.fieldsOnlyLeft.join(', ')}`);
+  if ((c.fieldsOnlyRight || []).length) out.push(`【仅右侧存在的字段】${c.fieldsOnlyRight.join(', ')}`);
+  out.push(`【左侧结构样例】${j(c.leftSample)}`);
+  out.push(`【右侧结构样例】${j(c.rightSample)}`);
+  return out.join('\n');
+}
 
 function getTask(kind) {
   return TASKS[kind] || null;
@@ -129,6 +204,6 @@ function parseResult(text) {
 
 module.exports = {
   AI_DEFAULT_REDACT, MAX_CONTEXT_CHARS,
-  redactContext, redactDeep, redactUrl,
+  redactContext, redactDeep, redactUrl, redactText,
   getTask, buildMessages, parseResult
 };
