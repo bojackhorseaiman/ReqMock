@@ -11680,6 +11680,23 @@ body::after {
   border-radius: 8px; padding: 1px 6px; margin-right: 4px;
 }
 
+/* 分组行：箭头单独可点（只折叠/展开），行本身点击打开变体 */
+.tree-arrow-hit {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 16px; height: 16px; margin: 0 2px 0 -2px; border-radius: var(--radius-s); cursor: pointer;
+}
+.tree-arrow-hit:hover { background: var(--bg-active); }
+.tree-arrow-hit:hover .tree-arrow { color: var(--text); }
+/* 单变体平铺行：与经典请求行一致 */
+.tree-endpoint-single .method { flex-shrink: 0; }
+/* 同一接口出现在其他文件夹 */
+.endpoint-elsewhere {
+  margin-left: auto; flex-shrink: 0; white-space: nowrap;
+  font-size: 10px; color: var(--text-dim); border: 1px dashed var(--border);
+  border-radius: 8px; padding: 0 6px; margin-right: 4px;
+}
+.endpoint-elsewhere + .endpoint-badge { margin-left: 0; }
+
 .tree-variant-row .item-name { color: var(--text-dim); }
 
 .tree-variant-row.selected .item-name { color: var(--text); }

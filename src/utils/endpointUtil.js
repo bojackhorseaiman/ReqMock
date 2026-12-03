@@ -123,6 +123,59 @@ export function variantDiffLabel(req, siblings = []) {
   return hostShort + '?' + diffs.join('&');
 }
 
+/** 重名变体之间的区分信息：先找组内取值不同的参数，其次看域名；都相同返回空串 */
+function distinguish(dups) {
+  const maps = dups.map((r) => {
+    const m = new Map();
+    for (const [k, v] of parseQueryPairs(r.url)) if (!m.has(k)) m.set(k, v);
+    return m;
+  });
+  const keys = [...new Set(maps.flatMap((m) => [...m.keys()]))];
+  const diffKeys = keys.filter((k) => new Set(maps.map((m) => (m.has(k) ? m.get(k) : '\u0000'))).size > 1);
+  if (diffKeys.length) {
+    return maps.map((m) => diffKeys.slice(0, 2)
+      .map((k) => (m.has(k) ? `${k}=${String(m.get(k)).slice(0, 20)}` : `无${k}`))
+      .join('&'));
+  }
+  const hosts = dups.map((r) => hostShortOf(splitUrl(r.url).host));
+  if (new Set(hosts).size > 1) return hosts;
+  return dups.map(() => '');
+}
+
+/**
+ * 一组变体的展示名（id → 标签）：先用 variantDiffLabel；仍然重名的，
+ * 补上彼此不同的参数或域名（如「dynamicDetail · id=123」），内容完全一样的再补 #序号。
+ */
+export function variantLabels(variants) {
+  const list = (variants || []).filter(Boolean);
+  const out = new Map(list.map((r) => [r.id, variantDiffLabel(r, list)]));
+  const byLabel = new Map();
+  for (const r of list) {
+    const l = out.get(r.id);
+    if (!byLabel.has(l)) byLabel.set(l, []);
+    byLabel.get(l).push(r);
+  }
+  for (const [label, dups] of byLabel) {
+    if (dups.length < 2) continue;
+    const suffix = distinguish(dups);
+    dups.forEach((r, i) => out.set(r.id, suffix[i] ? `${label} · ${suffix[i]}` : label));
+    // 补完仍重名（参数/域名都一样）→ 按出现顺序编号
+    const seen = new Map();
+    for (const r of dups) {
+      const l = out.get(r.id);
+      seen.set(l, (seen.get(l) || 0) + 1);
+    }
+    const idx = new Map();
+    for (const r of dups) {
+      const l = out.get(r.id);
+      if (seen.get(l) < 2) continue;
+      idx.set(l, (idx.get(l) || 0) + 1);
+      out.set(r.id, `${l} #${idx.get(l)}`);
+    }
+  }
+  return out;
+}
+
 /**
  * 把一个集合/文件夹节点下的【直接】请求按聚合键分组（不递归子文件夹，
  * 层级由视图层保留：每个文件夹各自聚合各自请求）。
