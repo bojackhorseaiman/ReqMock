@@ -67,7 +67,8 @@ import {
 
 } from './utils/collectionUtil.js';
 
-import { historyMatches, findVariantGroupFor, findDuplicateVariant, sameRequestContent, variantLabels } from './utils/endpointUtil.js';
+import { historyMatches, findSameEndpoint } from './utils/endpointUtil.js';
+import SameEndpointMenu from './components/SameEndpointMenu.jsx';
 
 import { newEnvironment, buildVarMap, resolveRequest, mergeVariables } from './utils/envUtil.js';
 
@@ -280,6 +281,8 @@ export default function App() {
   const [tabs, setTabs] = useState(() => [createTab(newRequest())]);
 
   const [tabGroups, setTabGroups] = useState([]); // 标签分组（Chrome 式）
+  // 「同接口 → 对比」写入工具箱 Diff 的预填内容（会话级，不持久化，响应体可能很大）
+  const [diffPrefill, setDiffPrefill] = useState(null);
 
   const [activeTabId, setActiveTabId] = useState(null);
 
@@ -1368,13 +1371,6 @@ export default function App() {
 
     }, ...prev].slice(0, 100));
 
-    // 聚合模式：发送尚未保存的请求时，若集合中已有同键（method+path）接口，不再自动保存，
-    // 只在标签上打一个提示标记，由编辑器变体栏询问是否「存为变体」（重复内容在变体栏实时判定）
-    if (settings.workMode === 'endpoint' && !findRequestById(collections, reqSnapshot.id)) {
-      if (findVariantGroupFor(collections, reqSnapshot, history)) {
-        patchTab(tabId, { variantHint: true });
-      }
-    }
 
     } catch (err) {
       // 确保任何异常都清除 sending 状态
@@ -1518,74 +1514,54 @@ export default function App() {
 
 
 
-  // ---- 聚合模式（Endpoint Mode）：变体切换 / 存为变体 / 历史应用 ----
+  // ---- 同接口（method + 路径）：跨文件夹列出同接口请求，供标题行切换 / 对比响应 / 历史页签切换范围 ----
 
-  // 当前接口的同键分组（纯派生，不落库）：优先当前请求所在文件夹，其次最近发送过的那个文件夹
-  const activeVariantGroup = settings.workMode === 'endpoint' && activeRequest
-    ? findVariantGroupFor(collections, activeRequest, history)
-    : null;
-  const activeVariants = activeVariantGroup ? activeVariantGroup.members : [];
-  const activeRequestSaved = !!(activeRequest && findRequestById(collections, activeRequest.id));
+  const sameEndpoint = activeRequest ? findSameEndpoint(collections, activeRequest) : [];
 
-  // 当前标签的最近发送记录，供「历史」页签（作用域随工作模式变化）
-  // 聚合：同接口（method+path）的所有变体发送；经典：这条请求记录自己的发送
+  // 历史页签两种范围：这条请求自己的发送 / 同接口所有请求的发送
   const editorHistory = activeRequest
-    ? history.filter((h) => historyMatches(h, activeRequest, settings.workMode)).slice(0, 20)
+    ? history.filter((h) => historyMatches(h, activeRequest, 'request')).slice(0, 20)
     : [];
+  const endpointHistory = activeRequest
+    ? history.filter((h) => historyMatches(h, activeRequest, 'endpoint')).slice(0, 20)
+    : [];
+  const hasEndpointHistory = !!activeRequest && endpointHistory.some((h) => h.requestId && h.requestId !== activeRequest.id);
 
-  /** 切换变体：目标已在某标签打开则聚焦；当前标签干净且已保存则原位替换，否则新开标签（保留草稿） */
-  const handleSwitchVariant = (v) => {
-    if (!v || (activeRequest && v.id === activeRequest.id)) return;
-    const existing = tabs.find((t) => t.kind === 'request' && t.request.id === v.id);
-    if (existing) { setActiveTabId(existing.id); return; }
-    const curSaved = activeRequest && !!findRequestById(collections, activeRequest.id);
-    if (curTab.kind === 'request' && curSaved && !isTabDirty(curTab)) {
-      patchTab(curTab.id, { request: normalizeOpenedRequest(normalizeRequest(v)), response: null, scriptResult: null, variantHint: null });
-    } else {
-      handleOpenRequest(v);
+  /** 某条请求最近一次发送记录（history 为新→旧） */
+  const lastSendOf = (reqId) => history.find((h) => h.requestId === reqId) || null;
+
+  /** 可用于对比的响应：标签里已有的完整响应优先，其次最近一次发送的历史快照（只保留前 20KB） */
+  const responseFor = (req) => {
+    if (!req) return null;
+    const t = tabs.find((x) => x.kind === 'request' && x.request.id === req.id && x.response && x.response.ok && typeof x.response.body === 'string');
+    if (t) return { body: t.response.body, partial: false };
+    const h = lastSendOf(req.id);
+    if (h && h.responseSnapshot && typeof h.responseSnapshot.body === 'string') {
+      return { body: h.responseSnapshot.body, partial: !!h.responseSnapshot.bodyTruncated };
     }
+    return null;
   };
 
-  /**
-   * 存为变体：落到同接口分组所在文件夹（当前文件夹优先），无同键分组时走常规保存弹窗。
-   * - 与已有变体内容相同（method+URL+body）→ 不重复保存
-   * - 未保存的请求 → 直接以自身 id 保存，标签随即变为已保存
-   * - 已保存且改过的请求 → 另存为新变体（新 id），标签切到新变体，原变体保持不变
-   */
-  const handleSaveVariant = () => {
-    if (!activeRequest) return;
-    const group = findVariantGroupFor(collections, activeRequest, history);
-    if (!group) { setModal({ type: 'save' }); return; }
-    const savedSelf = findRequestById(collections, activeRequest.id);
-    if (savedSelf && sameRequestContent(savedSelf, activeRequest)) {
-      showToast('内容与已保存的变体一致，无需另存', 'warn');
-      return;
-    }
-    const dup = findDuplicateVariant(group.members, activeRequest);
-    if (dup) {
-      const dupLabel = variantLabels(group.members).get(dup.id) || dup.name || dup.url;
-      showToast(`与已有变体「${dupLabel}」内容相同，未重复保存`, 'warn');
-      patchTab(curTab.id, { variantHint: null });
-      return;
-    }
-    const base = group.members.find((m) => m.id === activeRequest.id) || group.members[0];
-    const req = normalizeRequest({
-      ...activeRequest,
-      id: savedSelf ? uuid() : activeRequest.id,
-      name: activeRequest.name || base.name || '',
-      variantName: ''
+  /** 同接口 → 对比：左 = 选中的请求，右 = 当前请求，在工具箱 Diff 中打开（默认格式化 JSON，可再用 AI 解读） */
+  const handleCompareSameEndpoint = (other) => {
+    if (!activeRequest || !other) return;
+    const left = responseFor(other);
+    const right = responseFor(activeRequest);
+    if (!right) { showToast('当前请求还没有响应，先发送一次再对比', 'warn'); return; }
+    if (!left) { showToast(`「${reqDisplayName(other)}」还没有发送记录，先打开它发送一次`, 'warn'); return; }
+    setDiffPrefill({
+      seq: Date.now(),
+      left: left.body,
+      right: right.body,
+      leftLabel: reqDisplayName(other),
+      rightLabel: `当前：${reqDisplayName(activeRequest)}`,
+      fmtJson: true
     });
-    setCollections((prev) => updateNode(prev, group.node.id, (node) => ({
-      ...node,
-      requests: [...(node.requests || []), req]
-    })));
-    patchTab(curTab.id, { request: req, variantHint: null });
-    const label = variantLabels([...group.members, req]).get(req.id) || req.name;
-    showToast(`已存为变体「${label}」`, 'success');
+    openPageTab('tool', { tool: 'diff' });
+    if (left.partial || right.partial) {
+      showToast('历史快照只保留响应前 20KB，对比可能不完整；把两条都发送一次可得到完整对比', 'warn');
+    }
   };
-
-  /** 忽略「存为变体」提示 */
-  const handleDismissVariantHint = () => patchTab(curTab.id, { variantHint: null });
 
 
   const handleOpenRequest = (req) => {
@@ -3610,8 +3586,6 @@ export default function App() {
 
         globals={globals}
 
-        workMode={settings.workMode}
-
         activeRequestId={activeRequest ? activeRequest.id : null}
 
         onToast={showToast}
@@ -3812,6 +3786,15 @@ export default function App() {
 
               )}
 
+              <SameEndpointMenu
+                items={sameEndpoint}
+                current={activeRequest}
+                lastSendOf={lastSendOf}
+                hasResponse={(r) => !!responseFor(r)}
+                onOpen={handleOpenRequest}
+                onCompare={handleCompareSameEndpoint}
+              />
+
               <span className="flex-spacer" />
 
               <button className="btn-secondary btn-save-sm" title="保存请求 (Ctrl+S)" onClick={handleSaveRequest}>保存</button>
@@ -3890,23 +3873,11 @@ export default function App() {
 
                     onChangeParamPresets={(p) => handleChangeSettings({ paramPresets: p })}
 
-                    workMode={settings.workMode}
-
-                    variants={activeVariants}
-
-                    activeRequestId={activeRequest ? activeRequest.id : null}
-
-                    onSwitchVariant={handleSwitchVariant}
-
-                    onSaveVariant={handleSaveVariant}
-
-                    variantHint={!!curTab.variantHint}
-
-                    requestSaved={activeRequestSaved}
-
-                    onDismissVariantHint={handleDismissVariantHint}
-
                     requestHistory={editorHistory}
+
+                    endpointHistory={endpointHistory}
+
+                    hasEndpointHistory={hasEndpointHistory}
 
                   />
 
@@ -4093,7 +4064,7 @@ export default function App() {
             tool={curTab.tool}
             history={curTab.tool === 'analysis' ? history : undefined}
             collections={curTab.tool === 'analysis' ? collections : undefined}
-            workMode={curTab.tool === 'analysis' ? settings.workMode : undefined}
+            diffPrefill={curTab.tool === 'diff' ? diffPrefill : undefined}
           />
         )}
 

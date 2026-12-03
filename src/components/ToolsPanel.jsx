@@ -171,12 +171,24 @@ function UuidTool() {
   );
 }
 
-function DiffTool() {
-  const [left, setLeft] = useState('');
-  const [right, setRight] = useState('');
+function DiffTool({ prefill } = {}) {
+  const [left, setLeft] = useState(() => (prefill && prefill.left) || '');
+  const [right, setRight] = useState(() => (prefill && prefill.right) || '');
+  // 两侧来源说明（「同接口 → 对比」预填时有值，手动粘贴时为空）
+  const [labels, setLabels] = useState(() => (prefill ? { left: prefill.leftLabel, right: prefill.rightLabel } : null));
   const [view, setView] = useState('split'); // 'split' | 'unified'
   const [ignoreWs, setIgnoreWs] = useState(false);
-  const [fmtJson, setFmtJson] = useState(false);
+  const [fmtJson, setFmtJson] = useState(() => !!(prefill && prefill.fmtJson));
+  const prefillSeqRef = useRef(prefill ? prefill.seq : null);
+  // 标签页已打开时再次「对比」：按序号覆盖为新内容
+  useEffect(() => {
+    if (!prefill || prefill.seq === prefillSeqRef.current) return;
+    prefillSeqRef.current = prefill.seq;
+    setLeft(prefill.left || '');
+    setRight(prefill.right || '');
+    setLabels({ left: prefill.leftLabel, right: prefill.rightLabel });
+    if (prefill.fmtJson) setFmtJson(true);
+  }, [prefill]);
   const [collapsed, setCollapsed] = useState(true); // 折叠连续相同行
   const leftPaneRef = useRef(null);
   const rightPaneRef = useRef(null);
@@ -260,17 +272,24 @@ function DiffTool() {
           <AiDiffExplain
             left={left}
             right={right}
-            leftLabel="左侧（原始/旧）"
-            rightLabel="右侧（对比/新）"
+            leftLabel={(labels && labels.left) || '左侧（原始/旧）'}
+            rightLabel={(labels && labels.right) || '右侧（对比/新）'}
             disabled={!left.trim() || !right.trim() || (stats && stats.added === 0 && stats.removed === 0)}
           />
           <label className="inline-label"><input type="checkbox" checked={ignoreWs} onChange={(e) => setIgnoreWs(e.target.checked)} />忽略空白</label>
           <label className="inline-label"><input type="checkbox" checked={fmtJson} onChange={(e) => setFmtJson(e.target.checked)} />格式化 JSON</label>
           <label className="inline-label"><input type="checkbox" checked={collapsed} onChange={(e) => setCollapsed(e.target.checked)} />折叠相同行</label>
-          <button className="btn-secondary" title="交换左右" onClick={() => { const t = left; setLeft(right); setRight(t); }}>⇄ 交换</button>
-          <button className="btn-secondary" onClick={() => { setLeft(''); setRight(''); }}>清除</button>
+          <button className="btn-secondary" title="交换左右" onClick={() => { const t = left; setLeft(right); setRight(t); if (labels) setLabels({ left: labels.right, right: labels.left }); }}>⇄ 交换</button>
+          <button className="btn-secondary" onClick={() => { setLeft(''); setRight(''); setLabels(null); }}>清除</button>
         </div>
       </div>
+
+      {labels && (
+        <div className="diff-labels">
+          <span title={labels.left}>左：{labels.left}</span>
+          <span title={labels.right}>右：{labels.right}</span>
+        </div>
+      )}
 
       {/* 输入区 */}
       <div className="diff-inputs">
@@ -558,7 +577,7 @@ function AnalysisTool() {
 }
 
 /** 单个工具面板：作为主区标签页内容渲染 */
-export default function ToolsPanel({ tool, history, collections, workMode }) {
+export default function ToolsPanel({ tool, history, collections, diffPrefill }) {
   const meta = TOOLS.find((t) => t.key === tool) || TOOLS[0];
   return (
     <div className="tools-panel">
@@ -571,9 +590,9 @@ export default function ToolsPanel({ tool, history, collections, workMode }) {
         {meta.key === 'codec' && <CodecTool />}
         {meta.key === 'timestamp' && <TimestampTool />}
         {meta.key === 'uuid' && <UuidTool />}
-        {meta.key === 'diff' && <DiffTool />}
+        {meta.key === 'diff' && <DiffTool prefill={diffPrefill} />}
         {meta.key === 'metrics' && <MetricsTool />}
-        {meta.key === 'analysis' && <AnalysisTool history={history} collections={collections} workMode={workMode} />}
+        {meta.key === 'analysis' && <AnalysisTool history={history} collections={collections} />}
       </div>
     </div>
   );
