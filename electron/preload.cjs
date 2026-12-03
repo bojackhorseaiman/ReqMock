@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('api', {
   openMetricsReport: () => ipcRenderer.invoke('metrics:report'),
   analyzeMetrics: (opts) => ipcRenderer.invoke('metrics:analyze', opts),
   aiAnalyze: (arg) => ipcRenderer.invoke('ai:analyze', arg),
+  // 通用 AI 任务：{ id, kind, context, ai? } → { ok, text, result, error, aborted }
+  aiTask: (arg) => ipcRenderer.invoke('ai:task', arg),
   aiAbort: (id) => ipcRenderer.invoke('ai:abort', id),
   onAiDelta: (callback) => {
     const listener = (event, payload) => callback(payload);

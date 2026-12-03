@@ -31,6 +31,7 @@ const { sendHttpRequest } = require('./httpClient.cjs');
 const { MockServer } = require('./mockServer.cjs');
 const { configureMetrics, readMetrics, historyToMetrics, normalizeRun, renderReportHTML, analyze, buildAiContext } = require('./metrics.cjs');
 const { chatStream, abortChat } = require('./aiAssist.cjs');
+const { redactContext, buildMessages, parseResult, getTask } = require('./aiPrompts.cjs');
 const { WsManager } = require('./wsClient.cjs');
 const { SseManager } = require('./sseClient.cjs');
 const { Store } = require('./store.cjs');
@@ -262,6 +263,25 @@ function registerIpc() {
     return r;
   });
   ipcMain.handle('ai:abort', async (event, id) => { abortChat(id); return { ok: true }; });
+
+  // ---- 通用 AI 任务：任务注册表（aiPrompts.cjs）+ 主进程统一脱敏 + 流式回传 + 末尾解析结构化结果 ----
+  // ai 参数可选：设置页「测试连接」会传入尚未落盘的最新配置，其余调用方读 store
+  ipcMain.handle('ai:task', async (event, { id, kind, context, ai: aiOverride } = {}) => {
+    const ai = { ...(((store.load() || {}).settings || {}).ai || {}), ...(aiOverride || {}) };
+    if (!ai.enabled || !ai.baseUrl || !ai.apiKey) {
+      return { ok: false, error: 'AI 未配置：请到 设置 → AI 分析 填写 Base URL、API Key 并启用' };
+    }
+    if (!getTask(kind)) return { ok: false, error: `未知的 AI 任务：${kind}` };
+    const ctx = { appVersion: app.getVersion(), ...redactContext(context || {}, ai) };
+    const messages = buildMessages(kind, ctx);
+    const sender = event.sender;
+    const r = await chatStream({
+      id, baseUrl: ai.baseUrl, apiKey: ai.apiKey, model: ai.model, messages,
+      onDelta: (text) => { if (sender && !sender.isDestroyed()) sender.send('ai:delta', { id, text }); }
+    });
+    if (!r.ok) return r;
+    return { ok: true, text: r.text, result: parseResult(r.text) };
+  });
 
 
   // ---- 文件导入 / 导出 ----

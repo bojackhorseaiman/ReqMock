@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { JbIcon } from './Icons.jsx';
+import AiDrawer from './AiDrawer.jsx';
+import useAiTask from '../hooks/useAiTask.js';
 import { maskFade, modalPop } from '../utils/motionPresets.js';
-import { THEMES, ACCENTS, LAYOUTS, WORK_MODES, resolveTheme } from '../utils/themeUtil.js';
+import { THEMES, ACCENTS, LAYOUTS, WORK_MODES, resolveTheme, AI_DEFAULT_REDACT } from '../utils/themeUtil.js';
 
 /**
  * 全页设置面板 — Hoppscotch 风格
@@ -10,6 +12,14 @@ import { THEMES, ACCENTS, LAYOUTS, WORK_MODES, resolveTheme } from '../utils/the
  * 每个设置项：标题（粗体） + 描述（灰色） + 控件
  */
 export default function SettingsPage({ settings, onChange, onBackup, onRestore, onCheckUpdate, onClose }) {
+  const aiTest = useAiTask();
+  const [aiTestOpen, setAiTestOpen] = useState(false);
+  const ai = settings.ai || {};
+  const setAi = (patch) => onChange({ ai: { ...ai, ...patch } });
+  const runAiTest = () => {
+    setAiTestOpen(true);
+    aiTest.run('ping', {}, { ai: { ...ai, enabled: true } }); // 测试不要求先开启，用尚未落盘的最新配置
+  };
   return (
     <motion.div className="settings-page-mask" onClick={onClose} {...maskFade}>
       <motion.div className="settings-page" onClick={(e) => e.stopPropagation()} {...modalPop}>
@@ -282,7 +292,7 @@ export default function SettingsPage({ settings, onChange, onBackup, onRestore, 
           <section className="sp-section">
             <div className="sp-section-left">
               <h2 className="sp-section-title">AI 分析</h2>
-              <p className="sp-section-desc">流量报告 / 接口分析页内实时调用千问（OpenAI 兼容端点）</p>
+              <p className="sp-section-desc">报告分析、对比解读、响应查询等 AI 功能共用此配置（OpenAI 兼容端点）</p>
             </div>
             <div className="sp-section-right">
               <div className="sp-item sp-item-row">
@@ -321,6 +331,36 @@ export default function SettingsPage({ settings, onChange, onBackup, onRestore, 
                 </div>
                 <input className="sp-input" type="text" placeholder="qwen-plus"
                   value={(settings.ai && settings.ai.model) || ''} onChange={(e) => onChange({ ai: { ...(settings.ai || {}), model: e.target.value } })} />
+              </div>
+
+              <div className="sp-item sp-item-row">
+                <div>
+                  <span className="sp-item-title">发送前脱敏</span>
+                  <span className="sp-item-desc">默认替换认证类请求头（{AI_DEFAULT_REDACT.slice(0, 3).join(' / ')} 等）为 ***；使用内网模型网关时可关闭</span>
+                </div>
+                <label className="sp-toggle">
+                  <input type="checkbox" checked={ai.redact !== false} onChange={(e) => setAi({ redact: e.target.checked })} />
+                  <span className="sp-toggle-slider" />
+                </label>
+              </div>
+
+              <div className="sp-item sp-item-row">
+                <div>
+                  <span className="sp-item-title">追加脱敏字段</span>
+                  <span className="sp-item-desc">逗号分隔，同时作用于请求头、URL 参数和 JSON 字段名，如 deviceId, subscriberId</span>
+                </div>
+                <input className="sp-input" type="text" placeholder="可留空" disabled={ai.redact === false}
+                  value={ai.redactKeys || ''} onChange={(e) => setAi({ redactKeys: e.target.value })} />
+              </div>
+
+              <div className="sp-item sp-item-row">
+                <div>
+                  <span className="sp-item-title">连接测试</span>
+                  <span className="sp-item-desc">用当前填写的配置发一次测试请求，验证地址、密钥、模型与流式返回</span>
+                </div>
+                <button className="btn-secondary" disabled={aiTest.running || !ai.baseUrl || !ai.apiKey} onClick={runAiTest}>
+                  {aiTest.running ? '测试中…' : '测试连接'}
+                </button>
               </div>
             </div>
           </section>
@@ -383,6 +423,15 @@ export default function SettingsPage({ settings, onChange, onBackup, onRestore, 
 
         </div>
       </motion.div>
+      <AnimatePresence>
+        {aiTestOpen && (
+          <AiDrawer
+            task={aiTest}
+            title="AI 连接测试"
+            onClose={() => { aiTest.reset(); setAiTestOpen(false); }}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }

@@ -96,8 +96,32 @@ export function normalizeSettings(s) {
     // HTTP 请求头预设（内置 + 自定义，随设置持久化）
     headerPresets: normalizePresets(settings.headerPresets),
     // URL 参数预设（内置 + 自定义，随设置持久化）
-    paramPresets: normalizeParamPresets(settings.paramPresets)
+    paramPresets: normalizeParamPresets(settings.paramPresets),
+    // AI 助手：连接参数 + 发送前脱敏（之前未列入，改设置/重启后 AI 配置会丢失）
+    ai: normalizeAi(settings.ai)
   };
+}
+
+/** AI 默认只脱敏认证类请求头；用户可追加自定义字段（请求头 / 参数 / JSON 字段名，不区分大小写） */
+export const AI_DEFAULT_REDACT = ['authorization', 'proxy-authorization', 'cookie', 'set-cookie', 'x-api-key', 'x-auth-token', 'x-access-token'];
+
+function normalizeAi(ai) {
+  const a = ai && typeof ai === 'object' ? ai : {};
+  return {
+    enabled: a.enabled === true,
+    baseUrl: typeof a.baseUrl === 'string' ? a.baseUrl : '',
+    apiKey: typeof a.apiKey === 'string' ? a.apiKey : '',
+    model: typeof a.model === 'string' ? a.model : '',
+    redact: a.redact !== false,
+    // 原样保存输入框文本（逗号/空格分隔），使用时再拆分，避免边输入边被规整吞掉分隔符
+    redactKeys: Array.isArray(a.redactKeys) ? a.redactKeys.join(', ') : (typeof a.redactKeys === 'string' ? a.redactKeys : '')
+  };
+}
+
+/** 解析出最终脱敏字段表（小写） */
+export function aiRedactKeys(ai) {
+  const extra = String((ai && ai.redactKeys) || '').split(/[,，\s]+/).map((k) => k.trim().toLowerCase()).filter(Boolean);
+  return [...new Set([...AI_DEFAULT_REDACT, ...extra])];
 }
 
 /** 把主题设置应用到文档根元素（theme=system 时按系统偏好解析为 dark / light） */
