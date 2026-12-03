@@ -42,7 +42,7 @@ jobs:
           name: ReqMock-Windows-x64
           path: |
             release/*.exe
-            release/*.yml
+            release/latest.yml
           retention-days: 30
 
       # 如果是 tag 触发，自动创建 GitHub Release
@@ -53,6 +53,6 @@ jobs:
           files: |
             release/*.exe
             release/*.blockmap
-            release/*.yml
+            release/latest.yml
           draft: false
           generate_release_notes: true
