@@ -15,6 +15,14 @@ function genUuid() {
   return crypto.randomUUID();
 }
 
+/** 没有 scheme 时默认 http://，便于填写 localhost:8080/api 这类地址 */
+function ensureHttpUrl(url) {
+  const s = String(url || '').trim();
+  if (!s) return s;
+  if (/^[a-zA-Z][\w+.-]*:\/\//.test(s)) return s;
+  return 'http://' + s;
+}
+
 /**
  * 执行单个请求的完整管线。
  * @param {object} reqSnapshot 请求快照（不会被修改）
@@ -83,6 +91,10 @@ export async function executeRequest(reqSnapshot, ctx) {
 
   // 3. 变量替换 + 授权应用 + Cookie 附加
   let finalReq = applyAuth(resolveRequest(req, varMap));
+  if (finalReq.url) {
+    const withScheme = ensureHttpUrl(finalReq.url);
+    if (withScheme !== finalReq.url) finalReq = { ...finalReq, url: withScheme };
+  }
   const cookieOn = finalReq.cookieJarMode === 'on' ||
     (finalReq.cookieJarMode !== 'off' && settings.cookiesEnabled);
   if (cookieOn) {

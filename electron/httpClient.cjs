@@ -18,6 +18,14 @@ const path = require('path');
 
 const MAX_REDIRECTS = 10;
 
+/** 没有 scheme 时默认 http://，便于填写 localhost:8080/api 这类地址 */
+function ensureHttpUrl(url) {
+  const s = String(url || '').trim();
+  if (!s) return s;
+  if (/^[a-zA-Z][\w+.-]*:\/\//.test(s)) return s;
+  return 'http://' + s;
+}
+
 /**
  * 发送 HTTP 请求
  * @param payload {
@@ -42,7 +50,7 @@ async function sendHttpRequestImpl(payload, signal) {
 
   let finalUrl;
   try {
-    finalUrl = new URL(url);
+    finalUrl = new URL(ensureHttpUrl(url));
   } catch (e) {
     return { ok: false, error: 'URL 非法: ' + url, errorCode: 'BAD_URL', timeMs: 0 };
   }
