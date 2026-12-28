@@ -8,7 +8,7 @@ import { executeRequest } from './requestPipeline.js';
 
 /**
  * 深度优先收集节点（集合或文件夹）下所有请求，附带路径便于结果展示。
- * 顺序与集合树一致：先子文件夹（递归），再本节点的请求。
+ * 顺序与集合浮层一致：先本节点的根请求，再按顺序递归子文件夹。
  * 数据结构为 folders / requests；同时兼容早期的 children 结构。
  * （此前只遍历 children，而集合实际是 folders / requests，导致批量运行始终收集不到请求）
  */
@@ -16,8 +16,8 @@ export function collectRunnableRequests(node, basePath = []) {
   if (!node) return [];
   const path = [...basePath, node.name];
   let out = [];
-  for (const f of node.folders || []) out = out.concat(collectRunnableRequests(f, path));
   for (const r of node.requests || []) out.push({ request: r, path });
+  for (const f of node.folders || []) out = out.concat(collectRunnableRequests(f, path));
   for (const child of node.children || []) {
     if (child.type === 'folder' || child.type === 'collection') {
       out = out.concat(collectRunnableRequests(child, path));
