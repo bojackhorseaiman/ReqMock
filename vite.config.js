@@ -12,9 +12,13 @@ export default defineConfig({
     {
       name: 'ws-error-guard',
       configureServer(server) {
+        let installed = false;
         server.httpServer?.on('upgrade', () => {
+          // upgrade 每次连接都会触发；进程级异常监听只装一次，避免长时间开发后监听器累积
+          if (installed) return;
+          installed = true;
           process.on('uncaughtException', (err) => {
-            if (err.message && err.message.includes('WebSocket') || err.code === 'WS_ERR_INVALID_CLOSE_CODE') return;
+            if ((err && err.message && err.message.includes('WebSocket')) || (err && err.code === 'WS_ERR_INVALID_CLOSE_CODE')) return;
             throw err; // 非 WebSocket 错误正常抛出
           });
         });
@@ -38,6 +42,19 @@ export default defineConfig({
     }
   },
   build: {
-    outDir: 'dist'
+    outDir: 'dist',
+    rollupOptions: {
+      output: {
+        // 将体积大且更新频率低的依赖拆为独立缓存块，避免业务代码一点改动就整包重新下载
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          const p = id.replace(/\\/g, '/');
+          if (/\/(?:@codemirror|@lezer|codemirror)\//.test(p)) return 'codemirror';
+          if (/\/(?:framer-motion|motion-dom|motion-utils)\//.test(p)) return 'motion';
+          if (/\/(?:react|react-dom|scheduler)\//.test(p)) return 'react';
+          return 'vendor';
+        }
+      }
+    }
   }
 });
