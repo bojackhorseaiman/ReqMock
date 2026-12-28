@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { GROUP_COLORS } from '../utils/tabGroupUtil.js';
 import { motion, AnimatePresence } from 'framer-motion';
 import { JbIcon } from './Icons.jsx';
@@ -398,6 +399,10 @@ export default function TabBar({
         </button>
       )}
 
+      {/* 标签栏带 backdrop-filter + overflow:hidden，fixed 菜单若留在栏内会被裁成不可见；
+          用 portal 挂到 body，保证“＋”菜单、全部标签与右键菜单都能正常显示。 */}
+      {createPortal(
+        <>
       {menu && menu.type === 'add' && (
         <div className="ctx-menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
           <div className="ctx-item" onClick={() => { onNew(); setMenu(null); }}>HTTP 请求</div>
@@ -486,6 +491,9 @@ export default function TabBar({
           <div className="ctx-sep" />
           <div className="ctx-item ctx-danger" onClick={() => { onCloseGroup(menuGroup.id); setMenu(null); }}>关闭分组内所有标签</div>
         </div>
+      )}
+        </>,
+        document.body
       )}
     </div>
   );
