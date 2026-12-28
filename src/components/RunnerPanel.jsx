@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo, useCallback } from 'react';
 import { collectRunnableRequests, parseRunnerData, runCollection, exportRunReport, summarizeEntries } from '../utils/runnerUtil.js';
 import { findSameEndpoint } from '../utils/endpointUtil.js';
-import { findNode } from '../utils/collectionUtil.js';
+import { findNode, collectRequestsByIds } from '../utils/collectionUtil.js';
 import { executeRequest } from '../utils/requestPipeline.js';
 import { JbIcon } from './Icons.jsx';
 import EmptyGuide from './EmptyGuide.jsx';
@@ -9,19 +9,25 @@ import EmptyGuide from './EmptyGuide.jsx';
 /**
  * Collection Runner 面板：
  * 左侧 = 运行配置（目标请求清单 + 迭代/延迟/数据文件），右侧 = 运行结果与统计
- * 运行目标二选一：nodeId = 集合 / 文件夹；endpoint = 同接口（method + 路径相同的所有已保存请求，可跨文件夹）
+ * 运行目标：nodeId = 集合 / 文件夹；endpoint = 同接口（method + 路径相同的所有已保存请求，可跨文件夹）；
+ * requestIds = 集合浮层多选的请求（按集合树顺序执行）
  * onExecuted(request, result)：每个请求执行完的回调（同接口运行用它写入发送历史，之后可在「同接口」里对比）
  */
 export default function RunnerPanel(props) {
-  const { nodeId, endpoint, collections, buildCtx, onToast, onExecuted } = props;
+  const { nodeId, endpoint, requestIds, collections, buildCtx, onToast, onExecuted } = props;
 
   const node = endpoint ? null : findNode(collections, nodeId);
   const items = useMemo(() => {
     if (endpoint) return findSameEndpoint(collections, endpoint).map(({ req, path }) => ({ request: req, path }));
+    if (requestIds) return collectRequestsByIds(collections, requestIds);
     return node ? collectRunnableRequests(node) : [];
-  }, [endpoint, node, collections]);
-  const targetName = endpoint ? `同接口 ${endpoint.method} ${endpoint.path}` : (node ? node.name : '');
-  const fileName = endpoint ? (String(endpoint.path).split('/').filter(Boolean).pop() || 'endpoint') : (node ? node.name : 'run');
+  }, [endpoint, requestIds, node, collections]);
+  const targetName = endpoint
+    ? `同接口 ${endpoint.method} ${endpoint.path}`
+    : requestIds ? `已选 ${items.length} 项` : (node ? node.name : '');
+  const fileName = endpoint
+    ? (String(endpoint.path).split('/').filter(Boolean).pop() || 'endpoint')
+    : requestIds ? 'selection' : (node ? node.name : 'run');
 
   const [selected, setSelected] = useState(() => new Set(items.map((it) => it.request.id)));
   const [iterations, setIterations] = useState(1);
@@ -140,7 +146,7 @@ export default function RunnerPanel(props) {
   }, [concurrency, dataRows, iterations, onExecuted]);
 
   // 早返回必须放在所有 hooks（useCallback 等）之后，否则目标被删除时 hooks 数量变化会报错
-  if (!endpoint && !node) {
+  if (!endpoint && !node && !requestIds) {
     return <div className="response-placeholder">目标集合/文件夹已删除</div>;
   }
 
@@ -213,7 +219,11 @@ export default function RunnerPanel(props) {
       <div className="runner-config">
         <div className="runner-section-title">运行目标</div>
         <div className="runner-target" title={endpoint ? endpoint.path : undefined}>{targetName}（{items.length} 个请求）</div>
-        {endpoint && <div className="meta runner-target-hint">运行的是集合里已保存的版本；结果会记入发送历史，之后可在「同接口」里对比</div>}
+        {(endpoint || requestIds) && (
+          <div className="meta runner-target-hint">
+            运行的是集合里已保存的版本；结果会记入发送历史{endpoint ? '，之后可在「同接口」里对比' : ''}
+          </div>
+        )}
 
         <div className="runner-req-list">
           <label className="runner-req-row runner-req-head">
@@ -234,7 +244,10 @@ export default function RunnerPanel(props) {
           {items.length === 0 && endpoint && (
             <div className="empty-hint">集合里已没有这个接口的已保存请求</div>
           )}
-          {items.length === 0 && !endpoint && (
+          {items.length === 0 && requestIds && (
+            <div className="empty-hint">选中的请求已不存在，请返回集合重新选择</div>
+          )}
+          {items.length === 0 && !endpoint && !requestIds && (
             <EmptyGuide
               title="该节点下没有可运行的请求"
               desc="批量运行会递归收集该集合 / 文件夹及其子文件夹里的请求；未保存的请求与 Mock 占位请求不在范围内。先在集合树里把请求拖进来，或新建请求后 Ctrl+S 保存。"
@@ -338,7 +351,7 @@ export default function RunnerPanel(props) {
             <div className="empty-hint">{entries.length === 0 ? '点击"运行"开始批量执行' : '无失败项'}</div>
           )}
           {shownEntries.map((e, i) => (
-            <RunEntry key={`${e.iteration}-${e.requestId}-${i}`} entry={e} showPath={!!endpoint} />
+            <RunEntry key={`${e.iteration}-${e.requestId}-${i}`} entry={e} showPath={!!endpoint || !!requestIds} />
           ))}
         </div>
       </div>

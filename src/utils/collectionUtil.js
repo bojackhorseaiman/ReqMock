@@ -224,6 +224,28 @@ export function findRequestById(collections, reqId) {
 }
 
 /**
+ * 按集合树顺序收集指定 id 的请求，返回 `{ request, path }`（path 含集合名）。
+ * 用于多选后的批量运行 / 批量修改：与界面分组顺序保持一致，忽略已不存在的 id。
+ */
+export function collectRequestsByIds(collections, ids) {
+  const wanted = new Set(ids || []);
+  if (!wanted.size) return [];
+  const out = [];
+  const walk = (node, path) => {
+    const p = [...path, node.name];
+    for (const r of node.requests || []) {
+      if (wanted.has(r.id)) {
+        out.push({ request: r, path: p });
+        wanted.delete(r.id);
+      }
+    }
+    for (const f of node.folders || []) walk(f, p);
+  };
+  for (const c of collections || []) walk(c, []);
+  return out;
+}
+
+/**
  * 拖拽移动请求：从原位置摘除后插入目标集合/文件夹，可指定插入到某请求之前。
  * 目标节点不存在或请求未找到时返回原树。
  */

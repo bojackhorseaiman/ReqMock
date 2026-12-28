@@ -1,29 +1,41 @@
 import React, { useState, useMemo } from 'react';
 import { Modal } from './Modals.jsx';
-import { findNode, findRequestAncestorIds } from '../utils/collectionUtil.js';
+import { findNode, findRequestAncestorIds, collectRequestsByIds, findRequestLocation } from '../utils/collectionUtil.js';
 
 /**
  * 「移动到…」：选目标集合 / 文件夹。
  * - 移动请求：当前所在位置不可选
  * - 移动文件夹：自身、子孙、当前父级不可选（集合本身不能移动）
- * @param {{ id: string, kind: 'request' | 'folder' }} target
+ * - 多选移动：全部请求已在同一父级时，该父级不可选
+ * @param {{ id?: string, ids?: string[], kind: 'request' | 'folder' | 'selection' }} target
  * @param {function} onMove (targetNodeId, targetLabel) => void
  */
 export default function MoveToModal({ collections, target, onMove, onClose }) {
   const [q, setQ] = useState('');
   const [pick, setPick] = useState(null);
+  const isSelection = target.kind === 'selection';
+  const ids = isSelection ? (target.ids || []) : [];
 
   const { rows, name } = useMemo(() => {
     const out = [];
     let currentParent = null;
     let blocked = new Set();
     let label = '';
-    if (target.kind === 'request') {
-      const chain = findRequestAncestorIds(collections, target.id) || [];
-      currentParent = chain[chain.length - 1] || null;
-      const walkFind = (n) => (n.requests || []).find((r) => r.id === target.id) || (n.folders || []).map(walkFind).find(Boolean);
-      const r = collections.map(walkFind).find(Boolean);
-      label = r ? (r.name || r.url) : '';
+    if (target.kind === 'request' || isSelection) {
+      if (isSelection) {
+        const locations = collectRequestsByIds(collections, ids)
+          .map(({ request }) => findRequestLocation(collections, request.id))
+          .filter(Boolean);
+        const parents = locations.map((l) => l.parentId).filter(Boolean);
+        currentParent = parents.length && parents.every((p) => p === parents[0]) ? parents[0] : null;
+        label = `${ids.length} 个请求`;
+      } else {
+        const chain = findRequestAncestorIds(collections, target.id) || [];
+        currentParent = chain[chain.length - 1] || null;
+        const walkFind = (n) => (n.requests || []).find((r) => r.id === target.id) || (n.folders || []).map(walkFind).find(Boolean);
+        const r = collections.map(walkFind).find(Boolean);
+        label = r ? (r.name || r.url) : '';
+      }
     } else {
       const self = findNode(collections, target.id);
       label = self ? self.name : '';
@@ -47,14 +59,14 @@ export default function MoveToModal({ collections, target, onMove, onClose }) {
     };
     collections.forEach((c) => walk(c, 0, []));
     return { rows: out, name: label };
-  }, [collections, target]);
+  }, [collections, target, isSelection, ids]);
 
   const qq = q.trim().toLowerCase();
   const shown = qq ? rows.filter((r) => r.path.toLowerCase().includes(qq)) : rows;
   const picked = rows.find((r) => r.id === pick && !r.disabled);
 
   return (
-    <Modal title={`移动${target.kind === 'folder' ? '文件夹' : '请求'}「${name}」到…`} onClose={onClose} width={460}>
+    <Modal title={isSelection ? `移动 ${ids.length} 个请求到…` : `移动${target.kind === 'folder' ? '文件夹' : '请求'}「${name}」到…`} onClose={onClose} width={460}>
       <input
         className="modal-input"
         autoFocus

@@ -61,7 +61,7 @@ import {
 
   updateNode, removeNode, findNode, findOwnerCollection,
 
-  upsertRequestById, removeRequestById, findRequestPath, findRequestById, moveRequest,
+  upsertRequestById, removeRequestById, findRequestPath, findRequestById, collectRequestsByIds, moveRequest,
   findRequestAncestorIds, findRequestLocation, restoreRequest, findFolderLocation, restoreFolder,
 
   exportCollection, exportWorkspace, exportEnvironment, exportEnvironments, parseImport, nameFromUrl
@@ -459,7 +459,15 @@ export default function App() {
 
       (kind !== 'tool' || t.tool === extra.tool) &&
 
-      (kind !== 'runner' || (extra.endpoint ? (t.endpoint && t.endpoint.key === extra.endpoint.key) : (!t.endpoint && t.nodeId === extra.nodeId))));
+      (kind !== 'runner' || (
+        extra.endpoint
+          ? (t.endpoint && t.endpoint.key === extra.endpoint.key)
+          : extra.requestIds
+            ? (Array.isArray(t.requestIds)
+              && t.requestIds.length === extra.requestIds.length
+              && t.requestIds.every((id, i) => id === extra.requestIds[i]))
+            : (!t.endpoint && !t.requestIds && t.nodeId === extra.nodeId)
+      )));
 
     if (found) {
 
@@ -510,6 +518,8 @@ export default function App() {
     if (tab.kind === 'runner') {
 
       if (tab.endpoint) return { icon: 'play', label: `运行 ${tab.endpoint.path.split('/').filter(Boolean).pop() || tab.endpoint.path}`, title: `批量运行同接口 ${tab.endpoint.key}` };
+
+      if (tab.requestIds) return { icon: 'play', label: `运行已选 ${tab.requestIds.length} 项`, title: '批量运行选中的请求' };
 
       const node = findNode(collections, tab.nodeId);
 
@@ -1622,13 +1632,28 @@ export default function App() {
     return null;
   };
 
-  /** 同接口 → 对比：左 = 选中的请求，右 = 当前请求，在工具箱 Diff 中打开（默认格式化 JSON，可再用 AI 解读） */
+  /** 批量运行同接口：目标 = 集合里 method + path 相同的所有已保存请求（可跨文件夹） */
+  const openEndpointRunner = (req) => {
+    if (!req) return;
+    const key = uriKey(req);
+    const method = (req.method || 'GET').toUpperCase();
+    openPageTab('runner', { endpoint: { key, method, url: req.url, path: key.slice(key.indexOf(' ') + 1) } });
+  };
+
   /** 同接口 → 运行全部：打开批量运行（目标 = 同接口所有已保存请求），每条结果写入发送历史 */
   const handleRunSameEndpoint = () => {
     if (!activeRequest) return;
-    const key = uriKey(activeRequest);
-    const method = (activeRequest.method || 'GET').toUpperCase();
-    openPageTab('runner', { endpoint: { key, method, url: activeRequest.url, path: key.slice(key.indexOf(' ') + 1) } });
+    openEndpointRunner(activeRequest);
+  };
+
+  /** 集合浮层 → 接口分组「运行」 */
+  const handleOpenEndpointRunner = (req) => openEndpointRunner(req);
+
+  /** 集合浮层多选 → 批量运行：按集合树顺序固定请求清单，结果同样写入发送历史 */
+  const handleOpenSelectedRunner = (ids) => {
+    const ordered = collectRequestsByIds(collections, ids).map(({ request }) => request.id);
+    if (!ordered.length) { showToast('请选择要运行的请求', 'warn'); return; }
+    openPageTab('runner', { requestIds: ordered });
   };
 
   /** 文件夹 / 集合 → 批量修改（右键菜单） */
@@ -1638,6 +1663,13 @@ export default function App() {
     const n = collectRunnableRequests(node).length;
     if (!n) { showToast('这个文件夹里没有已保存的请求'); return; }
     setBatchEdit({ nodeId, title: `${node.name}（${n} 条）` });
+  };
+
+  /** 集合浮层多选 → 批量修改（只应用选中的已保存请求） */
+  const handleBatchEditRequests = (ids) => {
+    const ordered = collectRequestsByIds(collections, ids);
+    if (!ordered.length) { showToast('请选择要修改的请求', 'warn'); return; }
+    setBatchEdit({ requestIds: ordered.map(({ request }) => request.id), title: `已选 ${ordered.length} 条` });
   };
 
   /** 同接口 → 批量修改 */
@@ -1763,6 +1795,12 @@ export default function App() {
     const t = moveTarget;
     setMoveTarget(null);
     if (!t) return;
+    if (t.kind === 'selection') {
+      const ids = t.ids || [];
+      setCollections((prev) => ids.reduce((tree, id) => moveRequest(tree, id, targetNodeId), prev));
+      showToast(`已移动 ${ids.length} 项到 ${label}`, 'success');
+      return;
+    }
     if (t.kind === 'folder') handleMoveFolder(t.id, targetNodeId);
     else handleMoveRequest(t.id, targetNodeId);
     showToast(`已移动到 ${label}`, 'success');
@@ -1770,6 +1808,24 @@ export default function App() {
 
   const handleTogglePin = (id) => {
     setPinnedRequestIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  /** 集合浮层多选 → 置顶 / 取消置顶 */
+  const handleSetPinned = (ids, pinned) => {
+    const set = new Set(ids || []);
+    if (!set.size) return;
+    setPinnedRequestIds((prev) => (
+      pinned
+        ? Array.from(new Set([...prev, ...set]))
+        : prev.filter((id) => !set.has(id))
+    ));
+  };
+
+  /** 集合浮层多选 → 移动到… */
+  const handleMoveSelection = (ids) => {
+    const ordered = collectRequestsByIds(collections, ids).map(({ request }) => request.id);
+    if (!ordered.length) return;
+    setMoveTarget({ ids: ordered, kind: 'selection' });
   };
 
   /** 文件夹拖拽排序 / 移入其他文件夹（此前集合树的文件夹拖拽没有接上处理函数） */
@@ -2744,6 +2800,30 @@ export default function App() {
 
     });
 
+  };
+
+  /** 集合浮层多选 → 删除：一次确认、一次撤销，按原位置恢复全部请求 */
+  const handleDeleteRequests = (reqIds) => {
+    const locations = collectRequestsByIds(collections, reqIds)
+      .map(({ request }) => findRequestLocation(collections, request.id))
+      .filter(Boolean);
+    if (!locations.length) return;
+    if (locations.length === 1) { handleDeleteRequest(locations[0].request.id); return; }
+    setConfirm({
+      title: `删除 ${locations.length} 个请求`,
+      message: '确定删除选中的请求？删除后可在提示条中撤销。',
+      danger: true,
+      onConfirm: () => {
+        setCollections((prev) => locations.reduce((tree, loc) => removeRequestById(tree, loc.request.id), prev));
+        showToast(`已删除 ${locations.length} 个请求`, 'info', {
+          actionLabel: '撤销',
+          onAction: () => {
+            setCollections((prev) => locations.reduce((tree, loc) => restoreRequest(tree, loc), prev));
+            showToast('已恢复请求', 'success');
+          }
+        });
+      }
+    });
   };
 
 
@@ -3934,6 +4014,12 @@ export default function App() {
         onSendRequest={handleSendFromTree}
         onOpenSameEndpoint={handleOpenSameEndpointFromTree}
         onTogglePin={handleTogglePin}
+        onRunEndpoint={handleOpenEndpointRunner}
+        onRunRequests={handleOpenSelectedRunner}
+        onBatchEditRequests={handleBatchEditRequests}
+        onSetPinned={handleSetPinned}
+        onDeleteRequests={handleDeleteRequests}
+        onMoveSelection={handleMoveSelection}
         pinnedIds={pinnedRequestIds}
         openRequestIds={openRequestIds}
         lastSendMap={lastSendMap}
@@ -4437,7 +4523,9 @@ export default function App() {
 
             endpoint={curTab.endpoint}
 
-            onExecuted={curTab.endpoint ? (request, r) => r && r.result && recordHistory(request, r.result) : undefined}
+            requestIds={curTab.requestIds}
+
+            onExecuted={curTab.endpoint || curTab.requestIds ? (request, r) => r && r.result && recordHistory(request, r.result) : undefined}
 
             collections={collections}
 
@@ -4848,7 +4936,9 @@ export default function App() {
         <BatchEditModal
           items={batchEdit.nodeId
             ? collectRunnableRequests(findNode(collections, batchEdit.nodeId)).map(({ request, path }) => ({ req: request, path: path.slice(1) }))
-            : findSameEndpoint(collections, batchEdit)}
+            : batchEdit.requestIds
+              ? collectRequestsByIds(collections, batchEdit.requestIds).map(({ request, path }) => ({ req: request, path: path.slice(1) }))
+              : findSameEndpoint(collections, batchEdit)}
           environments={environments}
           activeEnvId={activeEnvId}
           dirtyIds={new Set(tabs.filter((t) => t.kind === 'request' && isTabDirty(t)).map((t) => t.request.id))}
