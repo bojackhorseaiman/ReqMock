@@ -4340,6 +4340,8 @@ export default function App() {
 
             onToggle={handleMockToggle}
 
+            onAddRoute={() => { handleAddRoute(); openPageTab('mock'); }}
+
             onUpdateRoute={handleUpdateRoute}
 
             onDeleteRoute={handleDeleteRoute}
