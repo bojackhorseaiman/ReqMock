@@ -355,9 +355,11 @@ export default function App() {
 
   const [confirm, setConfirm] = useState(null);
 
-  const [paletteOpen, setPaletteOpen] = useState(false); // Ctrl+K 全局搜索/命令面板
+  const [paletteOpen, setPaletteOpen] = useState(false); // Ctrl+K / Ctrl+Shift+A 快速操作中心
 
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false); // Ctrl+Shift+F 全局搜索
+
+  const [globalSearchSeed, setGlobalSearchSeed] = useState(''); // 从顶栏带入完整搜索的关键词
 
   const [consoleOpen, setConsoleOpen] = useState(false); // 底部控制台抽屉
 
@@ -2409,13 +2411,15 @@ export default function App() {
 
       if (shift && !ctrl && !alt && k === 'F10') { e.preventDefault(); h.send(); }
 
-      // Ctrl+Shift+A: 命令面板（IDEA: Find Action）
+      // Ctrl+K / Ctrl+Shift+A: 快速操作中心（保留 IDEA 的 Find Action 习惯）
+
+      else if (ctrl && !shift && !alt && k.toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen((v) => !v); }
 
       else if (ctrl && shift && k.toLowerCase() === 'a') { e.preventDefault(); setPaletteOpen((v) => !v); }
 
       // Ctrl+Shift+F: 全局搜索（跨集合搜索请求）
 
-      else if (ctrl && shift && k.toLowerCase() === 'f') { e.preventDefault(); setGlobalSearchOpen((v) => !v); }
+      else if (ctrl && shift && k.toLowerCase() === 'f') { e.preventDefault(); setGlobalSearchSeed(''); setGlobalSearchOpen((v) => !v); }
 
       // Ctrl+S: 保存
 
@@ -3693,7 +3697,7 @@ export default function App() {
 
         onOpenRequest={handleOpenRequest}
 
-        onOpenFullSearch={() => setGlobalSearchOpen(true)}
+        onOpenFullSearch={(initialQuery) => { setGlobalSearchSeed(typeof initialQuery === 'string' ? initialQuery : ''); setGlobalSearchOpen(true); }}
 
         onExportAll={handleExportAll}
 
@@ -4603,6 +4607,14 @@ export default function App() {
 
           onActivateEnv={setActiveEnvId}
 
+          onSaveCurrent={handleSaveRequest}
+
+          onSendCurrent={handleSend}
+
+          onImportCurl={() => setModal({ type: 'curl' })}
+
+          onToggleLayout={() => handleChangeSettings({ layout: settings.layout === 'vertical' ? 'horizontal' : 'vertical' })}
+
         />
 
       )}
@@ -4615,7 +4627,9 @@ export default function App() {
 
           collections={collections}
 
-          onClose={() => setGlobalSearchOpen(false)}
+          initialQuery={globalSearchSeed}
+
+          onClose={() => { setGlobalSearchOpen(false); setGlobalSearchSeed(''); }}
 
           onOpenRequest={handleOpenRequest}
 
