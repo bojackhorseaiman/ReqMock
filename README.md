@@ -32,6 +32,7 @@
 ### 集合管理
 - Collection Runner（支持并发执行）
 - 集合树拖拽排序
+- API 集合浮层：同接口分组的紧凑列表 / 卡片双视图，`Space` 快速预览，`Enter` 打开，方向键导航；`Ctrl/⌘` / `Shift` 多选后可批量运行、置顶、批量修改、移动或删除
 - 请求历史记录（搜索 + 200 条上限）
 
 ### 代码编辑器
@@ -121,7 +122,7 @@ npm test
 npm run test:smoke
 ```
 
-冒烟测试覆盖集合/环境工具、cURL/GraphQL/导入导出、Collection Runner、脚本模板、SSE/WebSocket、Mock 脚本沙箱与 HTTP 客户端边界行为。
+冒烟测试覆盖集合/环境工具、集合视图分组与搜索排序、cURL/GraphQL/导入导出、Collection Runner、脚本模板、SSE/WebSocket、Mock 脚本沙箱与 HTTP 客户端边界行为。
 
 ## 📦 自动构建 & 发布
 
