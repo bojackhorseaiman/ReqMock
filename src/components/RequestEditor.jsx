@@ -727,10 +727,15 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
               className={`editor-tabs-more${tabsMenu ? ' on' : ''}`}
               title="更多页签"
               aria-label="更多页签"
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                setTabsMenu(tabsMenu ? null : { top: rect.bottom + 4, left: Math.min(rect.left, window.innerWidth - 180) });
-              }}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  // 菜单与“»”按钮右对齐，避免从左缘展开后越过卡片边界压住右侧响应区
+                  const menuWidth = 196;
+                  setTabsMenu(tabsMenu ? null : {
+                    top: rect.bottom + 4,
+                    left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
+                  });
+                }}
             ><JbIcon name="double-chevron-right" size={14} /></button>
             {tabsMenu && (
               <div className="ctx-menu hp-menu editor-tabs-menu" style={{ top: tabsMenu.top, left: tabsMenu.left }} onMouseDown={(e) => e.stopPropagation()}>

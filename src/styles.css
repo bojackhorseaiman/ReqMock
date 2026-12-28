@@ -20334,6 +20334,9 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
   border-bottom: 1px solid color-mix(in srgb, var(--text) 7%, transparent);
   background: color-mix(in srgb, var(--bg) 24%, transparent);
 }
+/* 请求配置页签的溢出菜单会跨到右侧响应卡上方；真实页签行需高于响应页签行，
+   否则菜单会被响应页签的层叠上下文遮住，出现半截菜单/透底。 */
+.request-editor > .editor-tabs:not(.editor-tabs-sizer) { z-index: 30; }
 .request-editor > .editor-tabs.editor-tabs-sizer {
   position: fixed;
   top: -9999px;
