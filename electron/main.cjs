@@ -125,6 +125,33 @@ function saveWindowState(win) {
   } catch (e) { /* 窗口状态保存失败不影响主流程 */ }
 }
 
+// 标题栏与顶栏合并：Windows/Linux 使用无边框窗口，由应用顶栏承担标题栏职责；
+// macOS 保留原生交通灯并隐藏标题栏，让系统窗口控制直接落在同一行顶栏里。
+const isFramelessWindow = process.platform !== 'darwin';
+
+function windowChromeOptions() {
+  return isFramelessWindow
+    ? { frame: false }
+    : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 15 } };
+}
+
+/** 窗口标题栏状态：渲染层据此切换最大化/还原图标，并判断是否显示自定义窗口按钮 */
+function windowStatePayload(win) {
+  return {
+    ok: true,
+    maximized: win.isMaximized() || win.isFullScreen(),
+    fullscreen: win.isFullScreen(),
+    frameless: isFramelessWindow,
+    platform: process.platform
+  };
+}
+
+/** 把窗口状态推送给该窗口自己的渲染进程（多窗口互不串扰） */
+function sendWindowState(win) {
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+  win.webContents.send('window:state', windowStatePayload(win));
+}
+
 function createWindow() {
   const winState = loadWindowState();
   const win = new BrowserWindow({
@@ -133,6 +160,7 @@ function createWindow() {
       : { width: 1440, height: 900 }),
     minWidth: 1024,
     minHeight: 640,
+    ...windowChromeOptions(),
     title: 'ReqMock',
     backgroundColor: getStartupBackground(),
     icon: path.join(__dirname, '..', process.env.VITE_DEV_SERVER_URL ? 'public' : 'dist', 'icon.png'),
@@ -143,7 +171,18 @@ function createWindow() {
     }
   });
   win.setMenuBarVisibility(false);
-  if (winState && winState.maximized) win.maximize();
+  // 双击拖拽区、Win+↑、窗口贴靠、最大化按钮等状态变化统一回传渲染层
+  ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'restore'].forEach((evt) => {
+    win.on(evt, () => sendWindowState(win));
+  });
+  if (winState && winState.maximized) {
+    win.maximize();
+    // 无边框窗口在构造阶段偶尔尚未完成原生窗口初始化，此时 maximize() 会被忽略；
+    // 首帧就绪后补一次，确保“记住最大化状态”在重启后仍然生效。
+    win.once('ready-to-show', () => {
+      if (!win.isDestroyed() && !win.isMaximized()) win.maximize();
+    });
+  }
   win.on('close', () => saveWindowState(win));
   // 输入框右键编辑菜单：修复无应用菜单时输入框无法右键粘贴/复制的问题
   win.webContents.on('context-menu', (e, params) => {
@@ -206,10 +245,10 @@ function registerIpc() {
   // ---- 持久化 ----
   ipcMain.handle('store:load', async () => store.load());
   ipcMain.handle('store:save', async (event, state) => {
-    await store.save(state);
+    const result = await store.save(state);
     // 强调色变化 → 窗口/任务栏图标跟随（全量状态保存，仅在字段存在时处理）
-    if (state && state.settings) setAppIcon(state.settings.accent);
-    return { ok: true };
+    if (result && result.ok && state && state.settings) setAppIcon(state.settings.accent);
+    return result || { ok: false, error: '保存失败' };
   });
 
   // ---- Mock 服务 ----
@@ -369,6 +408,34 @@ function registerIpc() {
   ipcMain.handle('window:new', async () => {
     createWindow();
     return { ok: true };
+  });
+
+  // ---- 窗口控制（无边框窗口下与顶栏合并的自定义按钮） ----
+  // 一律作用于发起调用的窗口；多窗口时不能操作 mainWindow。
+  ipcMain.handle('window:state', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return { ok: false };
+    return windowStatePayload(win);
+  });
+  ipcMain.handle('window:control', (event, action) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return { ok: false };
+    if (action === 'minimize') {
+      if (!win.isMinimizable()) return { ok: false };
+      win.minimize();
+    } else if (action === 'toggle-maximize') {
+      if (win.isFullScreen()) win.setFullScreen(false);
+      else if (win.isMaximized()) win.unmaximize();
+      else if (win.isMaximizable()) win.maximize();
+      else return { ok: false };
+    } else if (action === 'close') {
+      // 关闭会触发窗口的 close 事件保存位置/尺寸，再用正常退出流程结束会话
+      win.close();
+      return { ok: true };
+    } else {
+      return { ok: false, error: '不支持的窗口操作' };
+    }
+    return windowStatePayload(win);
   });
 
   // ---- 应用信息 / 编辑命令 / 开发者工具（自定义菜单栏用） ----

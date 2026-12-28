@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { popoverRise } from '../utils/motionPresets.js';
 import { JbIcon } from './Icons.jsx';
+import { HighlightText } from './HighlightText.jsx';
 import { TOOLS } from './ToolsPanel.jsx';
 import { buildRequestIndex, searchRequests } from '../utils/requestSearch.js';
 
@@ -9,20 +10,51 @@ import { buildRequestIndex, searchRequests } from '../utils/requestSearch.js';
  * 顶部集成菜单栏（软件壳）：Logo + 应用菜单（文件/编辑/视图/工具/帮助）+ 搜索框 + 右侧快捷动作（＋新建 / 环境切换器）
  * 菜单即功能索引：所有核心动作都能从菜单发现，快捷键以 kbd 提示展示
  * 编辑菜单经主进程 webContents 执行，保证与系统一致的复制/粘贴/撤销行为
+ * 同时承担无边框窗口的标题栏：空白区域可拖拽，最右侧为最小化 / 最大化还原 / 关闭
  */
 
 /** 顶栏内嵌搜索：结果行内下拉，最多 8 条；更大范围交给 Ctrl+Shift+F 的完整面板 */
 const TOP_SEARCH_LIMIT = 8;
 
-const METHOD_COLORS = {
-  GET: 'gs-method-get',
-  POST: 'gs-method-post',
-  PUT: 'gs-method-put',
-  DELETE: 'gs-method-delete',
-  PATCH: 'gs-method-patch',
-  HEAD: 'gs-method-head',
-  OPTIONS: 'gs-method-options'
+const METHOD_TINT = {
+  GET: 'green', POST: 'orange', PUT: 'blue', PATCH: 'purple', DELETE: 'red', HEAD: 'cyan', OPTIONS: 'gray'
 };
+
+function methodOf(item) {
+  return String((item && item.method) || 'GET').toUpperCase();
+}
+
+/** 窗口控制图标：12px 细线，与顶栏图标风格保持一致 */
+function WindowGlyph({ kind }) {
+  const props = {
+    className: 'win-ico',
+    width: 12,
+    height: 12,
+    viewBox: '0 0 12 12',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.15,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': true,
+    focusable: 'false'
+  };
+  if (kind === 'minimize') {
+    return <svg {...props}><path d="M2 6h8" /></svg>;
+  }
+  if (kind === 'maximize') {
+    return <svg {...props}><rect x="2" y="2" width="8" height="8" rx="1.4" /></svg>;
+  }
+  if (kind === 'restore') {
+    return (
+      <svg {...props}>
+        <rect x="1.8" y="3.9" width="6.3" height="6.3" rx="1.1" />
+        <path d="M4 3.9V3.1a1.1 1.1 0 0 1 1.1-1.1h4a1.1 1.1 0 0 1 1.1 1.1v4a1.1 1.1 0 0 1-1.1 1.1h-.8" />
+      </svg>
+    );
+  }
+  return <svg {...props}><path d="M2.6 2.6l6.8 6.8M9.4 2.6L2.6 9.4" /></svg>;
+}
 
 /**
  * 顶栏搜索框：填掉菜单与右侧动作之间的空档。
@@ -71,15 +103,21 @@ function TopSearch({ collections, onOpenRequest, onOpenFullSearch }) {
   };
 
   const onKeyDown = (e) => {
+    if (e.nativeEvent && e.nativeEvent.isComposing) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (q) setCursor((c) => Math.min(c + 1, results.length - 1));
+      if (q && results.length) setCursor((c) => (c + 1) % results.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (q) setCursor((c) => Math.max(c - 1, 0));
+      if (q && results.length) setCursor((c) => (c - 1 + results.length) % results.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (q) pick(results[active]);
+      if (q && results[active]) pick(results[active]);
+      else if (q) {
+        setOpen(false);
+        if (inputRef.current) inputRef.current.blur();
+        onOpenFullSearch && onOpenFullSearch(query);
+      }
     } else if (e.key === 'Escape') {
       e.preventDefault();
       closeAll();
@@ -117,30 +155,52 @@ function TopSearch({ collections, onOpenRequest, onOpenFullSearch }) {
       )}
 
       {open && q && (
-        <div className="top-search-pop">
-          {results.length === 0 && (
-            <div className="top-search-hint">未找到匹配「{q}」的请求</div>
+        <div className="top-search-pop top-search-spot">
+          {results.length === 0 ? (
+            <div className="top-search-empty">
+              <span className="palette-empty-icon top-search-empty-icon"><JbIcon name="search" size={19} /></span>
+              <div>
+                <div className="top-search-empty-title">没有找到匹配「{q}」的请求</div>
+                <div className="top-search-empty-desc">可按名称、URL、方法、参数或 Header 搜索，按 Enter 在完整面板中重试</div>
+              </div>
+            </div>
+          ) : (
+            <div className="top-search-pop-head">
+              <span>匹配请求</span>
+              <span className="palette-group-count">{results.length}{results.length >= TOP_SEARCH_LIMIT ? '+' : ''}</span>
+            </div>
           )}
           {results.map((item, i) => (
             <div
               key={item.id || i}
-              className={`top-search-item ${i === active ? 'active' : ''}`}
-              onMouseEnter={() => setCursor(i)}
+              className={`top-search-item top-search-spot-item ${i === active ? 'active' : ''}`}
+              onMouseMove={() => { if (active !== i) setCursor(i); }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => pick(item)}
             >
-              <span className={`gs-method ${METHOD_COLORS[item.method] || ''}`}>{item.method}</span>
-              <span className="top-search-name" title={item.name}>{item.name}</span>
+              <span className={`palette-icon top-search-spot-icon palette-tint-${METHOD_TINT[methodOf(item)] || 'blue'}`} aria-hidden="true">
+                <JbIcon name="file" size={15} />
+              </span>
+              <span className="top-search-main">
+                <span className="top-search-title-row">
+                  <span className={`palette-method method method-${methodOf(item)}`}>{methodOf(item)}</span>
+                  <span className="top-search-name" title={item.name}><HighlightText text={item.name} query={query} /></span>
+                </span>
+                <span className="top-search-url" title={item.url}><HighlightText text={item.url} query={query} /></span>
+              </span>
               <span className="top-search-path" title={item.path}>{item.path}</span>
+              {i === active && <span className="palette-enter top-search-enter" aria-hidden="true">↵</span>}
             </div>
           ))}
-          {results.length >= TOP_SEARCH_LIMIT && (
-            <div
-              className="top-search-more"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => { setOpen(false); if (inputRef.current) inputRef.current.blur(); onOpenFullSearch && onOpenFullSearch(); }}
-            >结果较多，在搜索面板中查看全部（Ctrl+Shift+F）</div>
-          )}
+          <div
+            className="top-search-more top-search-spot-more"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { setOpen(false); if (inputRef.current) inputRef.current.blur(); onOpenFullSearch && onOpenFullSearch(query); }}
+          >
+            <span>在完整搜索面板中查看全部</span>
+            <kbd className="palette-kbd">Ctrl Shift F</kbd>
+            <span className="top-search-more-arrow">↗</span>
+          </div>
         </div>
       )}
     </div>
@@ -182,7 +242,7 @@ function buildMenus(handlers) {
         { label: '切换请求/响应布局', onClick: handlers.onToggleLayout },
         { label: '切换控制台', onClick: handlers.onToggleConsole },
         { label: '切换侧栏', kbd: 'Alt+1', onClick: handlers.onToggleSidebar },
-        { label: '命令面板', kbd: 'Ctrl+Shift+A', onClick: handlers.onOpenPalette },
+        { label: '快速操作中心', kbd: 'Ctrl+K', onClick: handlers.onOpenPalette },
         { label: '全局搜索', kbd: 'Ctrl+Shift+F', onClick: handlers.onOpenFullSearch },
         { sep: true },
         { label: '开发者工具', onClick: () => window.api.toggleDevtools() }
@@ -218,7 +278,40 @@ export default function TopBar(props) {
   const [menu, setMenu] = useState(null);
   // 环境变量快速预览（悬停延时展示，菜单展开时不叠加）
   const [envPreview, setEnvPreview] = useState(false);
+  // 窗口是否为最大化（无边框模式下用于切换“最大化 / 还原”图标）
+  const [winMaximized, setWinMaximized] = useState(false);
   const previewTimer = useRef(null);
+
+  // preload 在旧版主进程下没有这些字段，此时保持原生标题栏、不渲染自定义按钮
+  const api = typeof window !== 'undefined' ? window.api : null;
+  const isMac = !!(api && api.platform === 'darwin');
+  const hasWindowControls = !!(api && api.framelessWindow && typeof api.windowControl === 'function');
+
+  useEffect(() => {
+    if (!hasWindowControls) return undefined;
+    let alive = true;
+    const sync = (state) => {
+      if (alive && state && typeof state.maximized === 'boolean') setWinMaximized(state.maximized);
+    };
+    // 查询初始状态 + 订阅后续变化（双击拖拽区、Win+↑、贴靠等由主进程推送）
+    try {
+      const pending = api.windowState && api.windowState();
+      if (pending && typeof pending.then === 'function') pending.then(sync).catch(() => {});
+    } catch (e) { /* 查询失败时保留当前图标 */ }
+    const unsubscribe = typeof api.onWindowState === 'function' ? api.onWindowState(sync) : null;
+    return () => {
+      alive = false;
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [hasWindowControls]);
+
+  const handleWindowControl = async (action) => {
+    if (!api || typeof api.windowControl !== 'function') return;
+    try {
+      const state = await api.windowControl(action);
+      if (state && typeof state.maximized === 'boolean') setWinMaximized(state.maximized);
+    } catch (e) { /* 窗口操作失败时保持当前图标 */ }
+  };
 
   // 菜单展开后：点击弹层外部或按 Esc 自动关闭（触发按钮自身除外，避免关闭后又被切换重开）
   useEffect(() => {
@@ -265,8 +358,11 @@ export default function TopBar(props) {
   const menus = buildMenus(props);
 
   return (
-    <div className="top-bar">
-      <span className="top-logo">ReqMock</span>
+    <div className={`top-bar${isMac ? ' is-mac' : ''}`}>
+      <span className="top-logo" aria-label="ReqMock">
+        <span className="top-logo-mark" aria-hidden="true">R</span>
+        <span className="top-logo-text">ReqMock</span>
+      </span>
 
       {/* 应用菜单：文件 / 编辑 / 视图 / 工具 / 帮助 */}
       <nav className="top-menubar" aria-label="应用菜单">
@@ -359,11 +455,11 @@ export default function TopBar(props) {
         <AnimatePresence>
           {menu === 'env' && (
             <motion.div className="ctx-menu topbar-menu topbar-menu-right" {...popoverRise}>
-              <div className="ctx-item" onClick={pick(() => onActivateEnv(null))}>
+              <div className="ctx-item" data-menu-default={!activeEnvId ? 'true' : undefined} onClick={pick(() => onActivateEnv(null))}>
                 <span className="ctx-check">{!activeEnvId ? <JbIcon name="checkmark" size={12} /> : ''}</span>无环境
               </div>
               {environments.map((env) => (
-                <div key={env.id} className="ctx-item" onClick={pick(() => onActivateEnv(env.id))}>
+                <div key={env.id} className="ctx-item" data-menu-default={env.id === activeEnvId ? 'true' : undefined} onClick={pick(() => onActivateEnv(env.id))}>
                   <span className="ctx-check">{env.id === activeEnvId ? <JbIcon name="checkmark" size={12} /> : ''}</span>
                   {env.color && <span className="ctx-dot" style={{ background: env.color }} />}
                   <span className="ctx-label">{env.name}</span>
@@ -380,6 +476,39 @@ export default function TopBar(props) {
           )}
         </AnimatePresence>
       </span>
+
+      {hasWindowControls && (
+        <div className="win-controls" role="group" aria-label="窗口控制">
+          <button
+            type="button"
+            className="win-btn"
+            title="最小化"
+            aria-label="最小化窗口"
+            onClick={() => handleWindowControl('minimize')}
+          >
+            <WindowGlyph kind="minimize" />
+          </button>
+          <button
+            type="button"
+            className="win-btn"
+            title={winMaximized ? '还原窗口' : '最大化窗口'}
+            aria-label={winMaximized ? '还原窗口' : '最大化窗口'}
+            aria-pressed={winMaximized}
+            onClick={() => handleWindowControl('toggle-maximize')}
+          >
+            <WindowGlyph kind={winMaximized ? 'restore' : 'maximize'} />
+          </button>
+          <button
+            type="button"
+            className="win-btn win-close"
+            title="关闭（Alt+F4）"
+            aria-label="关闭窗口"
+            onClick={() => handleWindowControl('close')}
+          >
+            <WindowGlyph kind="close" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

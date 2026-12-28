@@ -56,6 +56,18 @@ contextBridge.exposeInMainWorld('api', {
   pickFile: () => ipcRenderer.invoke('file:pick'),
   newWindow: () => ipcRenderer.invoke('window:new'),
 
+  // 窗口标题栏合并：自定义窗口控制（Windows/Linux）与最大化状态
+  // framelessWindow 必须与主进程 windowChromeOptions() 的分支保持一致
+  platform: process.platform,
+  framelessWindow: process.platform !== 'darwin',
+  windowState: () => ipcRenderer.invoke('window:state'),
+  windowControl: (action) => ipcRenderer.invoke('window:control', action),
+  onWindowState: (callback) => {
+    const listener = (event, state) => callback(state);
+    ipcRenderer.on('window:state', listener);
+    return () => ipcRenderer.removeListener('window:state', listener);
+  },
+
   // 应用信息 / 编辑命令 / 开发者工具（自定义菜单栏用）
   appVersion: () => ipcRenderer.invoke('app:version'),
   // GPU 合成状态：{ accelerated, compositing, disabledByCrash }；onGpuStatus 在会话中 GPU 进程崩溃时推送

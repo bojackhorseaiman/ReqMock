@@ -6,11 +6,13 @@
  * 纯函数、无 React 依赖，便于单测。
  */
 
-/** 单条请求的可搜索文本：名称 / URL / 参数 / Header，统一小写 */
-function searchTextOf(r) {
+/** 单条请求的可搜索文本：方法 / 名称 / URL / 所属路径 / 参数 / Header，统一小写 */
+function searchTextOf(r, path = '') {
   return [
+    r.method || 'GET',
     r.name || '',
     r.url || '',
+    path,
     ...(r.params || []).map((p) => `${p.key || ''} ${p.value || ''}`),
     ...(r.headers || []).map((h) => `${h.key || ''} ${h.value || ''}`)
   ].join(' ').toLowerCase();
@@ -34,7 +36,7 @@ export function buildRequestIndex(collections) {
         method: r.method || 'GET',
         url: r.url || '',
         path: cur.join(' › '),
-        searchTexts: searchTextOf(r)
+        searchTexts: searchTextOf(r, cur.join(' › '))
       });
     }
     for (const f of node.folders || []) walk(f, cur);
@@ -44,21 +46,37 @@ export function buildRequestIndex(collections) {
 }
 
 /**
- * 按关键词过滤索引。
- * 空查询返回空数组（而不是全部），因为「没输入」时展示全量列表没有意义。
+ * 按关键词过滤并排序索引。
+ * 多个空格分隔的关键词需同时命中（跨名称/URL/参数/Header）；标题前缀优先，
+ * 其次方法、URL、路径。空查询返回空数组（「没输入」时不展示全量列表）。
  * @param {Array} index buildRequestIndex 的结果
  * @param {string} query
  * @param {number} limit 最多返回多少条
  */
 export function searchRequests(index, query, limit = 50) {
-  const q = String(query == null ? '' : query).trim().toLowerCase();
-  if (!q) return [];
-  const out = [];
+  const raw = String(query == null ? '' : query).trim().toLowerCase();
+  if (!raw) return [];
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  const scored = [];
   for (const item of index || []) {
-    if (item.searchTexts.includes(q)) {
-      out.push(item);
-      if (out.length >= limit) break;
+    const haystack = item.searchTexts || '';
+    if (!tokens.every((token) => haystack.includes(token))) continue;
+    const name = String(item.name || '').toLowerCase();
+    const method = String(item.method || '').toLowerCase();
+    const url = String(item.url || '').toLowerCase();
+    const path = String(item.path || '').toLowerCase();
+    let score = 0;
+    for (const token of tokens) {
+      if (name === token) score += 0;
+      else if (name.startsWith(token)) score += 4;
+      else if (name.includes(token)) score += 12;
+      else if (method === token) score += 16;
+      else if (url.includes(token)) score += 22;
+      else if (path.includes(token)) score += 26;
+      else score += 32; // 参数值 / Header 值命中
     }
+    scored.push({ item, score, order: scored.length });
   }
-  return out;
+  scored.sort((a, b) => a.score - b.score || a.order - b.order);
+  return scored.slice(0, limit).map((x) => x.item);
 }
