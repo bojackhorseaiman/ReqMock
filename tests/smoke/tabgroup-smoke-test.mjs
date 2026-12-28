@@ -7,7 +7,7 @@
 import {
   urlGroupKey, groupNameFromKey, pickGroupColor,
   reorderTabsByGroup, applyAutoGroups, GROUP_COLORS
-} from './src/utils/tabGroupUtil.js';
+} from '../../src/utils/tabGroupUtil.js';
 
 let passed = 0, failed = 0;
 function check(name, cond) {

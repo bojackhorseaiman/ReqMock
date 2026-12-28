@@ -5,7 +5,7 @@
 import {
   splitUrl, parseQuery, syncParamsFromUrl, buildUrlFromParams,
   parseFormBody, buildFormBody, normalizeOpenedRequest
-} from './src/utils/urlSync.js';
+} from '../../src/utils/urlSync.js';
 
 let passed = 0, failed = 0;
 function check(name, cond) {
@@ -45,6 +45,18 @@ check('{{var}} 回写不被转义', u === 'http://a.com/api?t={{token}}');
 const url0 = 'http://a.com/api?a=1&b=2';
 const rows = syncParamsFromUrl(url0, []);
 check('往返一致', buildUrlFromParams(url0, rows) === url0);
+
+// ---- hash 不参与 query 解析与回写 ----
+p = syncParamsFromUrl('http://a.com/api?x=1#section', []);
+check('解析参数时忽略 hash', p.length === 1 && p[0].value === '1', JSON.stringify(p));
+u = buildUrlFromParams('http://a.com/api?x=1#section', [{ key: 'x', value: '2', enabled: true }]);
+check('回写参数时保留 hash', u === 'http://a.com/api?x=2#section', u);
+u = buildUrlFromParams('http://a.com/api#section', [{ key: 't', value: '1', enabled: true }]);
+check('无 query 的 URL 新增参数时保留 hash', u === 'http://a.com/api?t=1#section', u);
+u = buildUrlFromParams('http://a.com/api?x=1#section', []);
+check('清空参数后仅保留 hash', u === 'http://a.com/api#section', u);
+let opened = normalizeOpenedRequest({ url: 'http://a.com/x?k=v#section', params: [], headers: [] });
+check('打开请求自动填充时不把 hash 带入参数值', opened.params.length === 1 && opened.params[0].value === 'v', JSON.stringify(opened.params));
 
 // ---- form body ----
 const fr = parseFormBody('name=tom&age=18');

@@ -1,7 +1,7 @@
 // Collection Runner 冒烟测试：node runner-smoke-test.mjs
 // 覆盖：CSV/JSON 数据解析、请求收集、批量执行（数据驱动 + 迭代 + 断言 + 变量传递 + 中止）、报告导出
-import { parseRunnerData, parseCsv, collectRunnableRequests, runCollection, exportRunReport } from './src/utils/runnerUtil.js';
-import { executeRequest } from './src/utils/requestPipeline.js';
+import { parseRunnerData, parseCsv, collectRunnableRequests, runCollection, exportRunReport } from '../../src/utils/runnerUtil.js';
+import { executeRequest } from '../../src/utils/requestPipeline.js';
 
 if (!globalThis.crypto || !globalThis.crypto.randomUUID) {
   const { webcrypto } = await import('node:crypto');
@@ -69,6 +69,15 @@ const pr = await executeRequest(pipelineReq, {
 check('管线变量替换', pr.finalReq.url === 'http://api/v1/u');
 check('管线前置脚本 envSet', pr.envSet.token === 'abc');
 check('管线后置断言通过', pr.tests.length === 1 && pr.tests[0].passed);
+
+const hashReq = {
+  id: 'p2', name: 'hash 请求', method: 'GET', url: 'http://api/path?q=hello world&x=1#section',
+  headers: [], params: [], bodyType: 'none', body: ''
+};
+const hr = await executeRequest(hashReq, {
+  collections: [], varMap: {}, settings: {}, cookieJar: [], send: fakeSend
+});
+check('URL 编码保留 hash 且不把它编码进参数', hr.finalReq.url === 'http://api/path?q=hello%20world&x=1#section', hr.finalReq.url);
 
 // ---- 5. runCollection 数据驱动 + 变量跨请求传递 ----
 const runReqs = [

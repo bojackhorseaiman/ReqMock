@@ -8,9 +8,9 @@ import {
   updateNode, removeNode, findNode,
   upsertRequestById, removeRequestById, findOwnerCollection, countRequests,
   exportCollection, exportWorkspace, parseImport
-} from './src/utils/collectionUtil.js';
-import { buildVarMap, resolveVars, resolveRequest } from './src/utils/envUtil.js';
-import { runScript } from './src/utils/scriptRunner.js';
+} from '../../src/utils/collectionUtil.js';
+import { buildVarMap, resolveVars, resolveRequest } from '../../src/utils/envUtil.js';
+import { runScript } from '../../src/utils/scriptRunner.js';
 
 let passed = 0, failed = 0;
 function check(name, cond) {

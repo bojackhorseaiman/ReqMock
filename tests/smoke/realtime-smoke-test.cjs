@@ -6,8 +6,8 @@
  */
 const http = require('http');
 const { WebSocketServer } = require('ws');
-const { WsManager } = require('./electron/wsClient.cjs');
-const { SseManager } = require('./electron/sseClient.cjs');
+const { WsManager } = require('../../electron/wsClient.cjs');
+const { SseManager } = require('../../electron/sseClient.cjs');
 
 const WS_PORT = 3612;
 const SSE_PORT = 3613;
@@ -228,11 +228,106 @@ async function testSseReconnect() {
   await new Promise((resolve) => server.close(resolve));
 }
 
+/** WebSocket 同 id 快速重连：旧连接的异步 close/error 不得影响新连接 */
+async function testWsReconnectRace() {
+  console.log('WebSocket reconnect:');
+  const port = 3615;
+  const wss = new WebSocketServer({ port });
+  wss.on('connection', (socket) => {
+    socket.on('message', (data) => socket.send('echo:' + data.toString()));
+  });
+  const events = [];
+  const manager = new WsManager((evt) => events.push(evt));
+  const url = `ws://localhost:${port}/sock`;
+
+  manager.connect({ id: 'race', url });
+  assert('first connection opens', await waitFor(() => events.filter((e) => e.type === 'open').length === 1), JSON.stringify(events.map((e) => e.type)));
+  manager.connect({ id: 'race', url });
+  const gotSecondOpen = await waitFor(() => events.filter((e) => e.type === 'open').length >= 2);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert('second connection opens', gotSecondOpen, JSON.stringify(events.map((e) => e.type)));
+
+  const secondOpenIdx = events.map((e) => e.type).lastIndexOf('open');
+  const sent = manager.send('race', 'after-reconnect');
+  assert('connection map still points to the new socket', sent.ok, JSON.stringify(sent));
+  assert('new socket receives echo', await waitFor(() => events.some((e) => e.type === 'message' && e.data === 'echo:after-reconnect')), JSON.stringify(events));
+  assert('stale socket close is ignored after new open', !events.slice(secondOpenIdx + 1).some((e) => e.type === 'close'), JSON.stringify(events));
+
+  manager.closeAll();
+  assert('manual close emits close immediately', events.some((e) => e.type === 'close' && e.data === '已断开连接'), JSON.stringify(events));
+  await new Promise((resolve) => wss.close(resolve));
+}
+
+/** SSE 重定向：跟随同协议跳转、拒绝非 http(s) 目标与重定向循环 */
+async function testSseRedirects() {
+  console.log('SSE redirects:');
+  const port = 3616;
+  const hits = { start: 0, events: 0, bad: 0, loop: 0 };
+  const server = http.createServer((req, res) => {
+    if (req.url === '/start') {
+      hits.start += 1;
+      res.writeHead(302, { Location: '/events' });
+      res.end();
+    } else if (req.url === '/events') {
+      hits.events += 1;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write('data: redirected\n\n');
+      setTimeout(() => res.end(), 20);
+    } else if (req.url === '/bad') {
+      hits.bad += 1;
+      res.writeHead(302, { Location: 'file:///tmp/not-http' });
+      res.end();
+    } else if (req.url === '/loop') {
+      hits.loop += 1;
+      res.writeHead(302, { Location: '/loop' });
+      res.end();
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  await new Promise((resolve) => server.listen(port, resolve));
+  const base = `http://127.0.0.1:${port}`;
+
+  const badScheme = new SseManager(() => {});
+  const rejected = badScheme.connect({ id: 'non-http', url: 'ftp://example.com/events', autoReconnect: false });
+  assert('connect rejects non-http(s) URL', rejected.ok === false && rejected.error.includes('http'), JSON.stringify(rejected));
+  assert('rejected URL is not registered', !badScheme.connections.has('non-http'));
+
+  const redirectEvents = [];
+  const redirectManager = new SseManager((evt) => redirectEvents.push(evt));
+  redirectManager.connect({ id: 'redirect', url: `${base}/start`, autoReconnect: false });
+  assert('same-protocol redirect opens target', await waitFor(() => redirectEvents.some((e) => e.type === 'open' && e.data.includes('/events'))), JSON.stringify(redirectEvents));
+  assert('redirected stream delivers data', await waitFor(() => redirectEvents.some((e) => e.type === 'message' && e.data === 'redirected')), JSON.stringify(redirectEvents));
+  assert('redirect chain requested each hop once', hits.start === 1 && hits.events === 1, JSON.stringify(hits));
+  redirectManager.closeAll();
+
+  const unsafeEvents = [];
+  const unsafeManager = new SseManager((evt) => unsafeEvents.push(evt));
+  unsafeManager.connect({ id: 'unsafe', url: `${base}/bad`, autoReconnect: false });
+  assert('unsafe redirect protocol is rejected', await waitFor(() => unsafeEvents.some((e) => e.type === 'error' && e.data.includes('不安全的 SSE 重定向协议'))), JSON.stringify(unsafeEvents));
+  unsafeManager.closeAll();
+
+  const loopEvents = [];
+  const loopManager = new SseManager((evt) => loopEvents.push(evt));
+  loopManager.connect({ id: 'loop', url: `${base}/loop`, autoReconnect: false });
+  assert('redirect loop stops with error', await waitFor(() => loopEvents.some((e) => e.type === 'error' && e.data.includes('重定向次数超过上限'))), JSON.stringify(loopEvents));
+  assert('redirect loop capped at 6 requests', hits.loop === 6, `loop=${hits.loop}`);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert('redirect loop does not keep requesting', hits.loop === 6, `loop=${hits.loop}`);
+  loopManager.closeAll();
+
+  server.closeAllConnections?.();
+  await new Promise((resolve) => server.close(resolve));
+}
+
 async function main() {
   await testWs();
   await testWsExtras();
   await testSse();
   await testSseReconnect();
+  await testWsReconnectRace();
+  await testSseRedirects();
   console.log(`\nResult: ${passed} passed, ${failed} failed`);
   process.exit(failed === 0 ? 0 : 1);
 }

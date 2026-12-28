@@ -2,8 +2,9 @@
  * 无 GUI 冒烟测试：MockServer + httpClient 联动自检
  * 运行：node smoke-test.cjs
  */
-const { MockServer } = require('./electron/mockServer.cjs');
-const { sendHttpRequest } = require('./electron/httpClient.cjs');
+const { MockServer } = require('../../electron/mockServer.cjs');
+const { sendHttpRequest } = require('../../electron/httpClient.cjs');
+const { runMockScript } = require('../../electron/mockScript.cjs');
 
 const PORT = 3611;
 let passed = 0;
@@ -156,6 +157,29 @@ async function main() {
     portError = e.message;
   }
   assert('EADDRINUSE friendly error', portError.includes('已被占用'), portError);
+
+  // 9. Mock 脚本沙箱隔离：宿主对象/函数构造器/超时外读取/循环 body 都不能影响主进程
+  const nativeMathMax = Math.max;
+  const nativeDateNow = Date.now;
+  const nativeJsonStringify = JSON.stringify;
+  const escapeAttempt = runMockScript(
+    "response.body = request.constructor.constructor('return 1 + 1')();",
+    { id: 'esc' }
+  );
+  assert('sandbox blocks host Function constructor escape', !escapeAttempt.ok, JSON.stringify(escapeAttempt));
+  const hostPollution = runMockScript(
+    "Math.max = () => 'hacked'; Date.now = () => 1; JSON.stringify = () => 'hacked'; response.body = 'safe';",
+    {}
+  );
+  assert('sandbox script still returns normally', hostPollution.ok && hostPollution.body === 'safe', JSON.stringify(hostPollution));
+  assert('host builtins are untouched', Math.max === nativeMathMax && Date.now === nativeDateNow && JSON.stringify === nativeJsonStringify);
+  const getterLoop = runMockScript(
+    "Object.defineProperty(response.headers, 'X', { enumerable: true, get() { while (true) {} } });",
+    {}
+  );
+  assert('getter during response snapshot is time-limited', !getterLoop.ok && /timed out/i.test(getterLoop.error || ''), JSON.stringify(getterLoop));
+  const circular = runMockScript('const a = {}; a.self = a; response.body = a;', {});
+  assert('circular response body returns script error', !circular.ok, JSON.stringify(circular));
 
   await server.stop();
   console.log(`\nResult: ${passed} passed, ${failed} failed`);

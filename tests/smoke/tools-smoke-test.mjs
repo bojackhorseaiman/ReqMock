@@ -2,18 +2,18 @@
  * 新功能冒烟测试：Diff / 工具箱 / 代码生成 / 导出 / Cookie / 多格式导入 / 全局变量
  * 运行：node tools-smoke-test.mjs
  */
-import { diffLines, diffStats } from './src/utils/diffUtil.js';
+import { diffLines, diffStats } from '../../src/utils/diffUtil.js';
 import {
   b64Encode, b64Decode, urlEncode, urlDecode,
   jsonEscape, jsonUnescape, unicodeEscape, unicodeUnescape,
   tsToDate, dateToTs, genUuids
-} from './src/utils/toolboxUtil.js';
-import { generateCode, buildFullUrl, CODEGEN_LANGS } from './src/utils/codegenUtil.js';
-import { exportPostmanCollection, exportMarkdownDocs } from './src/utils/exportUtil.js';
-import { parseSetCookie, upsertCookies, buildCookieHeader, pruneCookies } from './src/utils/cookieUtil.js';
-import { parseImport, normalizeRequest } from './src/utils/collectionUtil.js';
-import { buildVarMap } from './src/utils/envUtil.js';
-import { normalizeSettings } from './src/utils/themeUtil.js';
+} from '../../src/utils/toolboxUtil.js';
+import { generateCode, buildFullUrl, CODEGEN_LANGS } from '../../src/utils/codegenUtil.js';
+import { exportPostmanCollection, exportMarkdownDocs } from '../../src/utils/exportUtil.js';
+import { parseSetCookie, upsertCookies, buildCookieHeader, pruneCookies } from '../../src/utils/cookieUtil.js';
+import { parseImport, normalizeRequest } from '../../src/utils/collectionUtil.js';
+import { buildVarMap } from '../../src/utils/envUtil.js';
+import { normalizeSettings } from '../../src/utils/themeUtil.js';
 
 let passed = 0;
 let failed = 0;
@@ -122,6 +122,14 @@ function check(name, cond) {
   check('Max-Age 转过期时间', c.expires > Date.now());
   const c2 = parseSetCookie('t=1; Domain=example.com; Secure', 'https://api.example.com/');
   check('Domain 属性去点', c2.domain === 'example.com' && !c2.hostOnly && c2.secure);
+  check('Domain 大小写与点前缀归一', parseSetCookie('u=1; Domain=.EXAMPLE.com', 'https://api.example.com/').domain === 'example.com');
+  check('拒绝跨站 Domain 属性', parseSetCookie('evil=1; Domain=evil.com', 'https://api.example.com/') === null);
+  check('拒绝单段公共后缀 Domain', parseSetCookie('evil=1; Domain=com', 'https://api.example.com/') === null);
+  check('IP 主机拒绝子域 Domain', parseSetCookie('evil=1; Domain=0.0.1', 'http://127.0.0.1/') === null);
+  const maxAgeWins = parseSetCookie('pref=1; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=3600', 'https://api.example.com/');
+  check('Max-Age 优先于后出现的 Expires', !!maxAgeWins && maxAgeWins.expires > Date.now() + 3000000, JSON.stringify(maxAgeWins));
+  const expiresFirst = parseSetCookie('pref=1; Max-Age=3600; Expires=Thu, 01 Jan 1970 00:00:00 GMT', 'https://api.example.com/');
+  check('Max-Age 优先于先出现的 Expires', !!expiresFirst && expiresFirst.expires > Date.now() + 3000000, JSON.stringify(expiresFirst));
 
   let jar = upsertCookies([], [
     { raw: 'sid=abc; Path=/', url: 'https://api.example.com/login' },
@@ -241,7 +249,7 @@ function check(name, cond) {
   check('layout 默认上下分栏', st2.layout === 'vertical');
   check('layout 合法值保留', normalizeSettings({ layout: 'horizontal' }).layout === 'horizontal');
   check('layout 非法值回退', normalizeSettings({ layout: 'diagonal' }).layout === 'vertical');
-  check('IDEA 预置主题保留', ['islands-dark', 'islands-light', 'islands-darcula', 'high-contrast', 'light-header', 'darcula'].every((t) => normalizeSettings({ theme: t }).theme === t));
+  check('已移除主题回退深色', ['islands-dark', 'islands-light', 'islands-darcula', 'high-contrast', 'light-header', 'darcula'].every((t) => normalizeSettings({ theme: t }).theme === 'dark'));
   check('非法主题回退深色', normalizeSettings({ theme: 'neon' }).theme === 'dark');
   check('旧油亮主题回退深色', ['midnight', 'oled', 'violet'].every((t) => normalizeSettings({ theme: t }).theme === 'dark'));
 }

@@ -3,14 +3,14 @@
  *   node feature-smoke-test.mjs
  * 覆盖：cURL 解析/生成 / 请求授权应用 / JSON 语法高亮分词 / GraphQL 请求管线
  */
-import { parseCurl, toCurl } from './src/utils/curlUtil.js';
-import { newAuth, normalizeAuth, applyAuth } from './src/utils/authUtil.js';
-import { tokenizeJson, HIGHLIGHT_MAX_LENGTH } from './src/utils/highlightUtil.js';
-import { normalizeOpenedRequest } from './src/utils/urlSync.js';
-import { serializeGraphqlBody, parseIntrospection, buildOperationSkeleton, buildVariablesSkeleton } from './src/utils/graphqlUtil.js';
-import { normalizeRequest } from './src/utils/collectionUtil.js';
-import { resolveRequest } from './src/utils/envUtil.js';
-import { generateCode } from './src/utils/codegenUtil.js';
+import { parseCurl, toCurl } from '../../src/utils/curlUtil.js';
+import { newAuth, normalizeAuth, applyAuth } from '../../src/utils/authUtil.js';
+import { tokenizeJson, HIGHLIGHT_MAX_LENGTH } from '../../src/utils/highlightUtil.js';
+import { normalizeOpenedRequest } from '../../src/utils/urlSync.js';
+import { serializeGraphqlBody, parseIntrospection, buildOperationSkeleton, buildVariablesSkeleton } from '../../src/utils/graphqlUtil.js';
+import { normalizeRequest } from '../../src/utils/collectionUtil.js';
+import { resolveRequest } from '../../src/utils/envUtil.js';
+import { generateCode } from '../../src/utils/codegenUtil.js';
 
 let passed = 0, failed = 0;
 function check(name, cond) {
