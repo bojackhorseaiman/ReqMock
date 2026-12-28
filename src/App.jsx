@@ -27,6 +27,7 @@ import RunnerPanel from './components/RunnerPanel.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 
 import GlobalSearch from './components/GlobalSearch.jsx';
+import MenuKeyboardController from './components/MenuKeyboardController.jsx';
 
 import TopBar from './components/TopBar.jsx';
 
@@ -212,45 +213,41 @@ const DEFAULT_STATE = {
 
 /** 状态栏 ⌨ 快捷键速查表 */
 
-const SHORTCUTS = [
-
-  ['发送请求', 'Shift+F10'],
-
-  ['全局搜索 / 命令', 'Ctrl+Shift+A'],
-
-  ['保存请求', 'Ctrl+S'],
-
-  ['新建请求标签', 'Ctrl+T'],
-
-  ['关闭标签', 'Ctrl+F4'],
-
-  ['复制当前请求标签', 'Ctrl+D'],
-
-  ['切换到左侧标签', 'Alt+Left'],
-
-  ['切换到右侧标签', 'Alt+Right'],
-
-  ['循环切换环境', 'Ctrl+E'],
-
-  ['新建窗口', 'Ctrl+Shift+N'],
-
-  ['切换侧边栏', 'Alt+1'],
-
-  ['搜索文件/请求', 'Ctrl+Shift+F'],
-
-  ['注释行', 'Ctrl+/'],
-
-  ['格式化代码', 'Ctrl+Alt+L'],
-
-  ['快捷键速查', 'F1'],
-  ['切换导航面板', 'F2–F7'],
-
-  ['跳转到行', 'Ctrl+G'],
-
-  ['最近文件', 'Ctrl+E']
-
+const SHORTCUT_GROUPS = [
+  {
+    key: 'request', title: '请求与标签', tone: 'blue', icon: 'activity',
+    items: [
+      { label: '发送请求', keys: ['Shift', 'F10'] },
+      { label: '快速操作 / 命令面板', keys: ['Ctrl', 'K'] },
+      { label: '保存请求', keys: ['Ctrl', 'S'] },
+      { label: '新建请求标签', keys: ['Ctrl', 'T'] },
+      { label: '关闭标签', keys: ['Ctrl', 'F4'] },
+      { label: '复制当前请求标签', keys: ['Ctrl', 'D'] },
+      { label: '切换到左侧标签', keys: ['Alt', '←'] },
+      { label: '切换到右侧标签', keys: ['Alt', '→'] }
+    ]
+  },
+  {
+    key: 'nav', title: '环境与导航', tone: 'green', icon: 'parameters',
+    items: [
+      { label: '循环切换环境', keys: ['Ctrl', 'E'] },
+      { label: '切换侧边栏', keys: ['Alt', '1'] },
+      { label: '切换导航面板', keys: ['F2', '–', 'F7'] },
+      { label: '搜索文件 / 请求', keys: ['Ctrl', 'Shift', 'F'] },
+      { label: '新建窗口', keys: ['Ctrl', 'Shift', 'N'] }
+    ],
+    note: 'F2 API 集合 · F3 环境 · F4 Mock · F5 Cookie · F6 历史 · F7 工具箱'
+  },
+  {
+    key: 'editor', title: '编辑器与帮助', tone: 'orange', icon: 'code',
+    items: [
+      { label: '注释 / 取消注释行', keys: ['Ctrl', '/'] },
+      { label: '编辑器内搜索', keys: ['Ctrl', 'F'] },
+      { label: '快捷键速查', keys: ['F1'] }
+    ],
+    note: '编辑器快捷键在请求或响应的代码编辑区聚焦时生效'
+  }
 ];
-
 
 
 export default function App() {
@@ -4514,23 +4511,53 @@ export default function App() {
 
         {kbdOpen && (
 
-          <motion.div className="kbd-popover" {...popoverRise}>
-
-            <div className="kbd-title">快捷键</div>
-
-            {SHORTCUTS.map(([label, keys]) => (
-
-              <div key={label} className="kbd-row">
-
-                <span>{label}</span>
-
-                <span className="kbd-key">{keys}</span>
-
-              </div>
-
-            ))}
-
-          </motion.div>
+          <motion.div className="kbd-popover" role="dialog" aria-label="快捷键速查" {...popoverRise}>
+  <div className="kbd-head">
+    <span className="palette-icon palette-tint-purple kbd-head-icon" aria-hidden="true">
+      <JbIcon name="quick-guide" size={16} />
+    </span>
+    <div className="kbd-head-text">
+      <div className="kbd-title">快捷键</div>
+      <div className="kbd-subtitle">键盘流的高效操作方式</div>
+    </div>
+    <span className="kbd-head-spacer" />
+    <button type="button" className="kbd-close" title="关闭 (Esc)" aria-label="关闭快捷键速查" onClick={() => setKbdOpen(false)}>
+      <JbIcon name="close" size={12} />
+    </button>
+  </div>
+  <div className="kbd-body">
+    {SHORTCUT_GROUPS.map((group) => (
+      <section key={group.key} className="kbd-section">
+        <div className="kbd-section-head">
+          <span className={`kbd-section-ic palette-tint-${group.tone}`} aria-hidden="true">
+            <JbIcon name={group.icon} size={11} />
+          </span>
+          <b>{group.title}</b>
+          <span className="kbd-section-count">{group.items.length}</span>
+        </div>
+        <div className="kbd-grid">
+          {group.items.map((it) => (
+            <div key={it.label} className="kbd-row">
+              <span className="kbd-row-label">{it.label}</span>
+              <span className="kbd-keys">
+                {it.keys.map((k, i) => (k === '–'
+                  ? <span key={i} className="kbd-range-sep">–</span>
+                  : <kbd key={i} className="kbd-key">{k}</kbd>))}
+              </span>
+            </div>
+          ))}
+        </div>
+        {group.note && <div className="kbd-note">{group.note}</div>}
+      </section>
+    ))}
+  </div>
+  <div className="kbd-foot">
+    <span><kbd>Esc</kbd> 关闭</span>
+    <span><kbd>F1</kbd> 切换面板</span>
+    <span className="kbd-foot-spacer" />
+    <span><kbd>Ctrl</kbd><kbd>K</kbd> 搜索更多命令</span>
+  </div>
+</motion.div>
 
         )}
 

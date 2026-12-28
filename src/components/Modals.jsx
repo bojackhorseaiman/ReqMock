@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { JbIcon } from './Icons.jsx';
 import { maskFade, modalPop } from '../utils/motionPresets.js';
@@ -9,17 +9,28 @@ import { parseCurl, parseRawHttp } from '../utils/curlUtil.js';
 import { AUTH_TYPES, normalizeAuth } from '../utils/authUtil.js';
 import { CODEGEN_LANGS, generateCode } from '../utils/codegenUtil.js';
 import { THEMES, ACCENTS, LAYOUTS } from '../utils/themeUtil.js';
+import { useFocusTrap } from '../hooks/useFocusTrap.js';
 
 /**
  * 通用模态框容器
  */
-export function Modal({ title, onClose, children, width = 480 }) {
+export function Modal({ title, onClose, children, width = 480, icon = 'pencil', tone = 'blue' }) {
+  const dialogRef = useRef(null);
+  useFocusTrap(dialogRef, { onEscape: onClose });
+
   return (
     <motion.div className="modal-mask" onClick={onClose} {...maskFade}>
-      <motion.div className="modal" style={{ width }} onClick={(e) => e.stopPropagation()} {...modalPop}>
+      <motion.div ref={dialogRef} tabIndex={-1} className="modal" style={{ width }} onClick={(e) => e.stopPropagation()} {...modalPop}>
         <div className="modal-header">
-          <span>{title}</span>
-          <span className="item-delete" onClick={onClose}>×</span>
+          <div className="modal-heading">
+            <span className={`palette-icon palette-tint-${tone} modal-heading-icon`} aria-hidden="true">
+              <JbIcon name={icon} size={17} />
+            </span>
+            <span className="modal-title">{title}</span>
+          </div>
+          <button type="button" className="modal-close" aria-label="关闭" title="关闭" onClick={onClose}>
+            <JbIcon name="close" size={14} />
+          </button>
         </div>
         <div className="modal-body">{children}</div>
       </motion.div>
@@ -35,7 +46,7 @@ export function PromptModal({ title, label, defaultValue, onConfirm, onClose }) 
   const submit = () => { if (value.trim()) onConfirm(value.trim()); };
 
   return (
-    <Modal title={title} onClose={onClose} width={380}>
+    <Modal title={title} onClose={onClose} width={380} icon="pencil" tone="blue">
       <label className="modal-label">{label}</label>
       <input
         className="modal-input"
@@ -58,7 +69,7 @@ export function PromptModal({ title, label, defaultValue, onConfirm, onClose }) 
  */
 export function ConfirmModal({ title, message, danger, onConfirm, onClose }) {
   return (
-    <Modal title={title} onClose={onClose} width={380}>
+    <Modal title={title} onClose={onClose} width={380} icon={danger ? 'warning' : 'info'} tone={danger ? 'red' : 'blue'}>
       <div className="confirm-message">{message}</div>
       <div className="modal-footer">
         <button className="btn-secondary" onClick={onClose}>取消</button>
@@ -84,7 +95,7 @@ export function SaveRequestModal({ collections, defaultName, onConfirm, onClose 
   collections.forEach((c) => walk(c, 0));
 
   return (
-    <Modal title="保存请求" onClose={onClose}>
+    <Modal title="保存请求" onClose={onClose} icon="archive" tone="blue">
       <label className="modal-label">请求名称</label>
       <input className="modal-input" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
       <label className="modal-label">保存位置</label>
@@ -119,7 +130,7 @@ export function CollectionSettingsModal({ collection, onConfirm, onClose }) {
   const setAuth = (patch) => setAuthState((a) => ({ ...a, ...patch }));
 
   return (
-    <Modal title={`集合设置 - ${collection.name}`} onClose={onClose} width={560}>
+    <Modal title={`集合设置 - ${collection.name}`} onClose={onClose} width={560} icon="settings" tone="purple">
       <div className="editor-tabs modal-tabs">
         <button className={tab === 'general' ? 'active' : ''} onClick={() => setTab('general')}>常规</button>
         <button className={tab === 'headers' ? 'active' : ''} onClick={() => setTab('headers')}>
@@ -231,7 +242,7 @@ export function CurlImportModal({ onConfirm, onClose }) {
   };
 
   return (
-    <Modal title="导入请求" onClose={onClose} width={560}>
+    <Modal title="导入请求" onClose={onClose} width={560} icon="import" tone="green">
       <div className="editor-tabs modal-tabs">
         <button className={mode === 'curl' ? 'active' : ''} onClick={() => { setMode('curl'); setError(''); }}>cURL 命令</button>
         <button className={mode === 'raw' ? 'active' : ''} onClick={() => { setMode('raw'); setError(''); }}>原始 HTTP 报文</button>
@@ -282,7 +293,7 @@ export function CodegenModal({ request, onClose }) {
   };
 
   return (
-    <Modal title="生成代码" onClose={onClose} width={640}>
+    <Modal title="生成代码" onClose={onClose} width={640} icon="terminal" tone="blue">
       <div className="codegen-bar">
         <select className="modal-input codegen-lang" value={lang} onChange={(e) => setLang(e.target.value)}>
           {CODEGEN_LANGS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
@@ -306,7 +317,7 @@ export function ExportCollectionModal({ collection, onConfirm, onClose }) {
   ];
 
   return (
-    <Modal title={`导出集合 - ${collection.name}`} onClose={onClose}>
+    <Modal title={`导出集合 - ${collection.name}`} onClose={onClose} icon="export" tone="orange">
       <div className="export-format-list">
         {formats.map((f) => (
           <div key={f.key} className="export-format-item" onClick={() => onConfirm(f.key)}>
@@ -410,7 +421,7 @@ export function SettingsModal({ settings, onChange, onBackup, onRestore, onCheck
                 <div className="settings-section-title">快捷键</div>
                 <div className="shortcut-table">
                   <div className="shortcut-row"><span>发送请求</span><kbd>Shift+F10</kbd></div>
-                  <div className="shortcut-row"><span>命令面板</span><kbd>Ctrl+Shift+A</kbd></div>
+                  <div className="shortcut-row"><span>快速操作中心</span><kbd>Ctrl+K</kbd></div>
                   <div className="shortcut-row"><span>保存</span><kbd>Ctrl+S</kbd></div>
                   <div className="shortcut-row"><span>新建标签</span><kbd>Ctrl+T</kbd></div>
                   <div className="shortcut-row"><span>关闭标签</span><kbd>Ctrl+F4</kbd></div>
@@ -535,7 +546,7 @@ export function HeaderPresetsModal({ presets, onChangePresets, onClose }) {
   };
 
   return (
-    <Modal title="管理请求头预设" onClose={onClose} width={560}>
+    <Modal title="管理请求头预设" onClose={onClose} width={560} icon="parameters" tone="purple">
       <div className="hp-layout">
         <div className="hp-list">
           {presets.map((p, idx) => (
@@ -635,7 +646,7 @@ export function ParamPresetsModal({ presets, onChangePresets, onClose }) {
   };
 
   return (
-    <Modal title="管理参数预设" onClose={onClose} width={560}>
+    <Modal title="管理参数预设" onClose={onClose} width={560} icon="parameters" tone="purple">
       <div className="hp-layout">
         <div className="hp-list">
           {presets.map((p, idx) => (
@@ -685,7 +696,7 @@ export function ParamPresetsModal({ presets, onChangePresets, onClose }) {
  */
 export function AboutModal({ version, onCheckUpdate, onClose }) {
   return (
-    <Modal title="关于 ReqMock" onClose={onClose} width={400}>
+    <Modal title="关于 ReqMock" onClose={onClose} width={400} icon="info" tone="cyan">
       <div className="about-modal-body">
         <div className="about-modal-logo"><JbIcon name="galaxy" size={40} /></div>
         <div className="about-modal-name">ReqMock</div>

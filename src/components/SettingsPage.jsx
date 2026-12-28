@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { JbIcon } from './Icons.jsx';
 import AiDrawer from './AiDrawer.jsx';
 import useAiTask from '../hooks/useAiTask.js';
 import { maskFade, modalPop } from '../utils/motionPresets.js';
 import { THEMES, ACCENTS, LAYOUTS, resolveTheme, AI_DEFAULT_REDACT } from '../utils/themeUtil.js';
+import { useFocusTrap } from '../hooks/useFocusTrap.js';
 
 /**
  * 全页设置面板 — Hoppscotch 风格
@@ -12,6 +13,9 @@ import { THEMES, ACCENTS, LAYOUTS, resolveTheme, AI_DEFAULT_REDACT } from '../ut
  * 每个设置项：标题（粗体） + 描述（灰色） + 控件
  */
 export default function SettingsPage({ settings, onChange, onBackup, onRestore, onCheckUpdate, onClose }) {
+  const pageRef = useRef(null);
+  useFocusTrap(pageRef, { onEscape: onClose });
+
   const aiTest = useAiTask();
   const [aiTestOpen, setAiTestOpen] = useState(false);
   const ai = settings.ai || {};
@@ -22,10 +26,18 @@ export default function SettingsPage({ settings, onChange, onBackup, onRestore, 
   };
   return (
     <motion.div className="settings-page-mask" onClick={onClose} {...maskFade}>
-      <motion.div className="settings-page" onClick={(e) => e.stopPropagation()} {...modalPop}>
+      <motion.div ref={pageRef} tabIndex={-1} className="settings-page" onClick={(e) => e.stopPropagation()} {...modalPop}>
         <div className="settings-page-header">
-          <span className="settings-page-title">设置</span>
-          <button className="settings-page-close" onClick={onClose}><JbIcon name="close" size={16} /></button>
+          <div className="settings-page-heading">
+            <span className="palette-icon palette-tint-blue settings-page-title-icon" aria-hidden="true">
+              <JbIcon name="settings" size={19} />
+            </span>
+            <div className="settings-page-heading-text">
+              <span className="settings-page-title">设置</span>
+              <span className="settings-page-subtitle">按你的习惯定制 ReqMock</span>
+            </div>
+          </div>
+          <button className="settings-page-close" aria-label="关闭设置" title="关闭" onClick={onClose}><JbIcon name="close" size={15} /></button>
         </div>
         <div className="settings-page-body">
 
@@ -48,6 +60,7 @@ export default function SettingsPage({ settings, onChange, onBackup, onRestore, 
                   {THEMES.map((t) => (
                     <button
                       key={t.value}
+                      data-dialog-initial={settings.theme === t.value ? 'true' : undefined}
                       className={`sp-theme-btn ${settings.theme === t.value ? 'active' : ''}`}
                       onClick={() => onChange({ theme: t.value })}
                       title={t.dark === null ? '跟随系统：随操作系统明暗自动切换' : t.label}
@@ -68,11 +81,14 @@ export default function SettingsPage({ settings, onChange, onBackup, onRestore, 
                 </div>
                 <div className="sp-accent-picker">
                   {ACCENTS.map((a) => (
-                    <span
+                    <button
+                      type="button"
                       key={a.value}
                       className={`sp-accent-dot ${settings.accent === a.value ? 'active' : ''}`}
                       style={{ background: a.color }}
                       title={a.label}
+                      aria-label={`强调色：${a.label}`}
+                      aria-pressed={settings.accent === a.value}
                       onClick={() => onChange({ accent: a.value })}
                     />
                   ))}
