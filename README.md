@@ -46,7 +46,7 @@
 | 快捷键 | 功能 |
 |--------|------|
 | Shift+F10 | 发送请求 |
-| Ctrl+Shift+A | 命令面板 |
+| Ctrl+K / Ctrl+Shift+A | 快速操作中心（聚光灯搜索） |
 | Ctrl+S | 保存 |
 | Ctrl+T | 新建标签 |
 | Ctrl+F4 | 关闭标签 |
@@ -59,6 +59,11 @@
 
 ### 其他
 - 深色 / 浅色主题切换
+- 聚光灯式交互：`Ctrl+K` 快速操作、`Ctrl+Shift+F` 全局搜索与顶栏搜索统一支持多关键词、分组、最近记录与键盘导航
+- 设置页、弹窗、右键菜单、快捷键速查统一采用玻璃浮层、彩色图标磁贴与弹簧反馈；性能不足时由 GPU 状态自适应降级毛玻璃等重效果
+- 完整键盘闭环：模态焦点圈与关闭后焦点归还、菜单 ↑↓/Home/End/Enter/Esc 导航、中文输入法组合态保护
+- 删除集合、文件夹、请求、环境、Mock 路由或历史记录后，可在右上角提示条中一键撤销并原位恢复
+- 响应区空状态会汇总当前请求的方法、URL、环境、启用参数、请求头与脚本状态，并可直接发送
 - 标签拖拽排序 & 双击重命名
 - 标签右键菜单（关闭所有/左侧/右侧）
 - 环境快速切换下拉
@@ -82,6 +87,21 @@ npm install
 npm run dev
 ```
 
+#### 在 Electron 宿主的内置终端里启动
+
+WorkBuddy / Cursor / VS Code 等工具自身是 Electron 应用，其内置终端会继承 `ELECTRON_RUN_AS_NODE=1`。
+此时 `electron .` 被当作纯 Node 执行，`require('electron')` 只返回可执行文件路径字符串，解构出的 `app`
+为 `undefined`，主进程会在 `electron/main.cjs` 首行 `app.disableHardwareAcceleration()` 处崩溃：
+
+```bash
+unset ELECTRON_RUN_AS_NODE && npm run dev
+```
+
+用系统原生终端（CMD / PowerShell / Windows Terminal）启动则无此问题。
+
+另：关闭 Electron 窗口后 `npm run dev` 会显示 `exited with code 1`，这是 `concurrently -k` 在窗口
+正常退出（code 0）后连带终止 Vite 所致，**不是启动失败**，无需排查。
+
 ### 构建
 
 ```bash
@@ -90,6 +110,18 @@ npm run dist
 ```
 
 构建产物输出到 `release/` 目录。
+
+### 测试
+
+```bash
+# 静态检查（CSS token / 未导入标识符）+ 全部无 GUI 冒烟测试
+npm test
+
+# 仅运行冒烟测试（逐文件顺序执行，避免本地端口冲突）
+npm run test:smoke
+```
+
+冒烟测试覆盖集合/环境工具、cURL/GraphQL/导入导出、Collection Runner、脚本模板、SSE/WebSocket、Mock 脚本沙箱与 HTTP 客户端边界行为。
 
 ## 📦 自动构建 & 发布
 
