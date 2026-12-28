@@ -17,6 +17,56 @@ export const TOOLS = [
   { key: 'analysis', label: '接口总览', icon: 'compare', desc: '按接口聚合：时间轴、参数变动、响应差异与 AI 分析' }
 ];
 
+const REPORT_THEME_MAP = [
+  ['--bg', '--bg'],
+  ['--bg2', '--bg-panel'],
+  ['--bg3', '--bg-elevated'],
+  ['--bg4', '--bg-hover'],
+  ['--line', '--border'],
+  ['--line-soft', '--glass-line'],
+  ['--fg', '--text'],
+  ['--fg2', '--text-dim'],
+  ['--ac', '--accent'],
+  ['--ok', '--green'],
+  ['--err', '--red'],
+  ['--warn', '--orange'],
+  ['--mono', '--font-mono']
+];
+
+/** 将当前应用主题注入 iframe 报告，使其跟随明暗主题与强调色 */
+async function buildThemedReportDoc(html) {
+  if (!html) return '';
+  let upgraded = html;
+  try {
+    // 按需加载：升级器只在打开「请求总览」时需要，不污染首屏包
+    const mod = await import('../utils/reportUpgrade.js');
+    upgraded = mod.upgradeReportMarkup(html) || html;
+  } catch (e) { /* 升级失败时退回主进程生成的原始报告 */ }
+  let cs;
+  try { cs = getComputedStyle(document.documentElement); } catch (e) { return upgraded; }
+  const decls = REPORT_THEME_MAP.map(([reportVar, appVar]) => {
+    const v = cs.getPropertyValue(appVar).trim();
+    return v ? `${reportVar}:${v}` : '';
+  }).filter(Boolean);
+  if (!decls.length) return upgraded;
+  const style = `<style id="host-theme">:root{${decls.join(';')}}</style>`;
+  return upgraded.includes('</head>') ? upgraded.replace('</head>', `${style}</head>`) : style + upgraded;
+}
+
+function fmtClock(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (isNaN(d)) return '';
+  return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+}
+
+/** 接口 key「GET /api/x」→ 方法 + 路径（用于表格与钻取标题） */
+function splitEndpointKey(key) {
+  const m = String(key || '').match(/^([A-Za-z]+)\s+(.*)$/);
+  if (m) return { method: m[1].toUpperCase(), path: m[2] };
+  return { method: '', path: String(key || '') };
+}
+
 const CODECS = [
   { key: 'base64', label: 'Base64', enc: b64Encode, dec: b64Decode },
   { key: 'url', label: 'URL', enc: urlEncode, dec: urlDecode },
@@ -367,34 +417,90 @@ function DiffTool({ prefill } = {}) {
   );
 }
 
-/** 流量报告：聚合 GUI / Runner / skill 的埋点记录，生成 HTML 报告并内嵌在本页 iframe 展示（不跳外部浏览器） */
+/** 流量报告：聚合 GUI / Runner / skill 埋点，生成 HTML 报告并内嵌在本页 iframe 展示 */
 function MetricsTool() {
   const [busy, setBusy] = useState(false);
   const [html, setHtml] = useState('');
-  const [meta, setMeta] = useState('');
+  const [info, setInfo] = useState({ total: 0, at: 0 });
   const [err, setErr] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [themeRev, setThemeRev] = useState(0);
+  const [doc, setDoc] = useState('');
+
+  // 主题切换时重新注入报告主题（仅外观更新，不重新读取数据）
+  useEffect(() => {
+    const obs = new MutationObserver(() => setThemeRev((v) => v + 1));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-gpu'] });
+    return () => obs.disconnect();
+  }, []);
+
   const load = async () => {
     setBusy(true); setErr('');
     try {
       const r = await window.api.openMetricsReport();
-      if (r.ok) { setHtml(r.html); setMeta(`共 ${r.total} 条记录`); }
-      else setErr(r.error || '生成失败');
+      if (r.ok) {
+        setHtml(r.html);
+        setInfo({ total: r.total || 0, at: Date.now() });
+      } else {
+        setErr(r.error || '生成失败');
+      }
     } catch (e) {
       setErr('生成失败: ' + (e.message || e));
     } finally { setBusy(false); }
   };
   useEffect(() => { load(); }, []);
+
+  const reload = () => { setRefreshKey((v) => v + 1); load(); };
+
+  // 报告内容升级 + 主题注入（升级器按需加载，避免进入首屏包）
+  useEffect(() => {
+    let alive = true;
+    if (!html) { setDoc(''); return () => { alive = false; }; }
+    buildThemedReportDoc(html)
+      .then((d) => { if (alive) setDoc(d); })
+      .catch(() => { if (alive) setDoc(html); });
+    return () => { alive = false; };
+  }, [html, themeRev]);
+
   return (
     <div className="metrics-tool">
-      <div className="tool-row">
-        <button className="btn-secondary" onClick={load} disabled={busy}>{busy ? '生成中…' : '刷新报告'}</button>
-        <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>{meta} · 汇总 GUI 单发 / Runner 批量 / 千问办公 skill 调用的全部埋点，旧历史记录并入统计</span>
+      <div className="metrics-toolbar">
+        <div className="metrics-meta">
+          <span className="metrics-pill"><JbIcon name="activity" size={11} /> 交互报告</span>
+          <span className="metrics-count">{info.total ? `${info.total} 条记录` : '暂无数据'}</span>
+          {info.at > 0 && (
+            <span className="metrics-gen" title={new Date(info.at).toLocaleString('zh-CN')}>生成于 {fmtClock(info.at)}</span>
+          )}
+          <span className="metrics-note" title="汇总 GUI 单发 / Runner 批量 / 千问办公 skill 调用的全部埋点，旧历史记录并入统计">
+            汇总 GUI 单发 / Runner 批量 / 千问办公 skill 调用 · 旧历史记录并入统计
+          </span>
+        </div>
+        <button type="button" className="btn-secondary metrics-refresh" onClick={reload} disabled={busy}>
+          <JbIcon name="update" size={13} /> {busy ? '生成中…' : '刷新报告'}
+        </button>
       </div>
-      <AiPanel kind="report" />
-      {err ? <div className="empty-hint">{err}</div>
-        : html
-          ? <iframe className="metrics-frame" title="流量报告" srcDoc={html} />
-          : <div className="empty-hint">{busy ? '生成中…' : '暂无报告'}</div>}
+
+      <AiPanel kind="report" refreshToken={refreshKey} />
+
+      {err && (
+        <div className="metrics-alert" role="status">
+          <JbIcon name="warning" size={13} />
+          <span>{err}</span>
+          {html && <span className="metrics-alert-extra">已保留上一次生成的报告</span>}
+        </div>
+      )}
+
+      {html ? (
+        <iframe className="metrics-frame" title="ReqMock 请求总览报告" srcDoc={doc || html} />
+      ) : busy ? (
+        <div className="metrics-state">
+          <span className="metrics-spinner" aria-hidden="true" />
+          <b>正在生成交互报告…</b>
+          <span>聚合埋点、旧历史与多视图统计</span>
+        </div>
+      ) : !err ? (
+        <div className="metrics-state"><b>暂无报告</b></div>
+      ) : null}
     </div>
   );
 }
@@ -414,20 +520,40 @@ function paramChanges(pa, pb) {
   return out;
 }
 
-/** 接口分析：调用主进程 metrics:analyze（与 HTML 报告同一 analyze() 引擎），
- *  提供 结论(自动异常) + 多维筛选(时间/来源/域名) + 接口榜 + 钻取(时间轴/参数变动/响应diff)。 */
+/**
+ * 接口总览：基于主进程 analyze() 的聚合结果，提供多维筛选、KPI、
+ * 自动结论、AI 分析与可钻取的接口榜单。
+ */
 function AnalysisTool() {
   const [filter, setFilter] = useState({ days: 0, src: 'all', host: 'all' });
   const [data, setData] = useState(null);
   const [drill, setDrill] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const drillRef = useRef(null);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    window.api.analyzeMetrics(filter).then((d) => { if (alive) { setData(d); setLoading(false); } });
+    setError('');
+    window.api.analyzeMetrics(filter).then((d) => {
+      if (!alive) return;
+      setData(d);
+      setLoading(false);
+    }).catch((e) => {
+      if (!alive) return;
+      setError((e && e.message) || String(e));
+      setLoading(false);
+    });
     return () => { alive = false; };
-  }, [filter]);
+  }, [filter, refreshKey]);
+
+  useEffect(() => {
+    if (drill && drillRef.current) drillRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [drill]);
+
+  useEffect(() => { setDrill(null); }, [filter]);
 
   const fmtT = (t) => {
     const d = new Date(t);
@@ -435,13 +561,53 @@ function AnalysisTool() {
     return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
   };
 
-  if (!data) return <div className="empty-hint">{loading ? '分析中…' : '加载中…'}</div>;
+  if (!data) {
+    return (
+      <div className="analytics-page">
+        {error ? (
+          <div className="analytics-state error" role="alert">
+            <span className="analytics-state-ic"><JbIcon name="warning" size={18} /></span>
+            <b>分析失败</b>
+            <span>{error}</span>
+            <button type="button" className="btn-secondary" onClick={() => setRefreshKey((v) => v + 1)}>重试</button>
+          </div>
+        ) : (
+          <div className="analytics-state">
+            <span className="analytics-spinner" aria-hidden="true" />
+            <b>正在聚合埋点数据…</b>
+            <span>从请求历史、Runner 与千问办公 skill 埋点中计算</span>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const { summary, insights, endpoints, heat } = data;
   const srcs = ['all', ...Object.keys(summary.bySrc || {})];
   const hosts = ['all', ...heat.map((h) => h.host)];
+  const failRatePct = (summary.failRate * 100).toFixed(1);
+  const failRateTone = summary.failRate > 0.3 ? 'red' : summary.failRate > 0.1 ? 'orange' : 'green';
+
+  const kpis = [
+    { key: 'total', label: '总请求', value: summary.total, icon: 'data', tone: 'blue' },
+    {
+      key: 'okfail', label: '成功 / 失败', tone: 'green', icon: 'checkmark',
+      valueNode: (
+        <>
+          <span className="kpi-ok">{summary.ok}</span>
+          <span className="kpi-sep">/</span>
+          <span className={summary.fail ? 'kpi-fail' : 'kpi-ok'}>{summary.fail}</span>
+        </>
+      )
+    },
+    { key: 'failRate', label: '失败率', value: `${failRatePct}%`, icon: 'warning', tone: failRateTone, valueTone: failRateTone, alert: summary.failRate > 0.3 },
+    { key: 'avg', label: '平均耗时', value: `${summary.avg}ms`, icon: 'time', tone: 'cyan' },
+    { key: 'p95', label: 'P95 耗时', value: `${summary.p95}ms`, icon: 'activity', tone: 'orange' },
+    { key: 'endpoints', label: '接口数', value: summary.endpoints, icon: 'parameters', tone: 'purple' }
+  ];
+
   const drillEp = drill ? endpoints.find((e) => e.key === drill) : null;
 
-  // 钻取：接口时间轴 + 相邻参数变动 + 最近两次响应 diff
   let drillBody = null;
   if (drillEp) {
     const runs = drillEp.runs || [];
@@ -449,15 +615,15 @@ function AnalysisTool() {
     if (runs.length >= 2) { try { ja = JSON.parse(runs[1].respBody); } catch {} try { jb = JSON.parse(runs[0].respBody); } catch {} }
     const ds = (ja && jb) ? diffJson(ja, jb) : null;
     drillBody = (
-      <div className="tool-section" style={{ gap: 8 }}>
-        <div className="tool-section-head" style={{ color: 'var(--text-dim)', fontSize: 12 }}>{drillEp.key} · 发送时间轴（{runs.length} 次，新→旧）</div>
-        <div style={{ maxHeight: 240, overflowY: 'auto' }}>
+      <div className="tool-section analytics-drill-body">
+        <div className="tool-section-head drill-section-head">发送时间轴（{runs.length} 次，新→旧）</div>
+        <div className="drill-timeline">
           {runs.map((r, i) => {
             const prev = runs[i + 1] || null;
             const ch = prev ? paramChanges(prev.params, r.params) : [];
             const bad = !r.ok;
             return (
-              <div key={r.ts + '-' + i} className="editor-history-row" style={{ padding: '3px 6px', marginBottom: 3 }}>
+              <div key={r.ts + '-' + i} className="editor-history-row drill-run">
                 <div className="editor-history-main" style={{ flexWrap: 'wrap', rowGap: 2 }}>
                   <span className="editor-history-idx">{runs.length - i}</span>
                   <span className="editor-history-time">{fmtT(r.ts)}</span>
@@ -482,11 +648,11 @@ function AnalysisTool() {
             );
           })}
         </div>
-        <div className="tool-section-head" style={{ color: 'var(--text-dim)', fontSize: 12 }}>最近两次响应差异</div>
-        {ds === null ? <div className="empty-hint">快照不足（需 2 次 JSON 响应）</div>
-          : ds.length === 0 ? <div className="eh-stats"><span className="eh-stat eh-stat-good">✓ 响应完全一致（已滤 signatureServer/traceSign）</span></div>
+        <div className="tool-section-head drill-section-head">最近两次响应差异</div>
+        {ds === null ? <div className="drill-empty">快照不足（需 2 次 JSON 响应）</div>
+          : ds.length === 0 ? <div className="analytics-good"><JbIcon name="checkmark" size={14} /> 响应完全一致（已滤 signatureServer/traceSign）</div>
           : (
-            <div className="editor-history-changes" style={{ maxHeight: 300, overflowY: 'auto' }}>
+            <div className="editor-history-changes drill-diff">
               {ds.slice(0, 50).map(([p, va, vb]) => (
                 <React.Fragment key={p}>
                   <div className="eh-line del"><span className="eh-sign">−</span><span className="eh-name">{p}</span><span>{fmtDiffValue(va)}</span></div>
@@ -496,82 +662,162 @@ function AnalysisTool() {
               {ds.length > 50 && <div className="eh-line"><span className="eh-sign">…</span><span className="eh-name">其余 {ds.length - 50} 处略</span></div>}
             </div>
           )}
-        <AiPanel kind="endpoint" endpointKey={drillEp.key} filter={filter} />
+        <AiPanel kind="endpoint" endpointKey={drillEp.key} filter={filter} refreshToken={refreshKey} />
       </div>
     );
   }
 
   return (
-    <div className="tool-section" style={{ gap: 12 }}>
-      {/* 多维筛选 */}
-      <div className="tool-row">
-        <span className="fl" style={{ color: 'var(--text-dim)', fontSize: 12 }}>时间</span>
-        <span className="seg-mini">
-          {[[0, '全部'], [1, '近1天'], [7, '近7天'], [30, '近30天']].map(([d, l]) => (
-            <button key={d} className={filter.days === d ? 'on' : ''} onClick={() => setFilter((f) => ({ ...f, days: d }))}>{l}</button>
-          ))}
-        </span>
-        <span className="fl" style={{ color: 'var(--text-dim)', fontSize: 12, marginLeft: 8 }}>来源</span>
-        <select className="body-type-select" value={filter.src} onChange={(e) => setFilter((f) => ({ ...f, src: e.target.value }))}>
-          {srcs.map((s) => <option key={s} value={s}>{s === 'all' ? '全部' : s}</option>)}
-        </select>
-        <span className="fl" style={{ color: 'var(--text-dim)', fontSize: 12, marginLeft: 8 }}>域名</span>
-        <select className="body-type-select" value={filter.host} onChange={(e) => setFilter((f) => ({ ...f, host: e.target.value }))}>
-          {hosts.map((h) => <option key={h} value={h}>{h === 'all' ? '全部' : h}</option>)}
-        </select>
-        {loading && <span className="dim" style={{ fontSize: 11 }}>分析中…</span>}
+    <div className="analytics-page">
+      <div className="analytics-filters">
+        <div className="analytics-filter">
+          <span className="analytics-filter-label">时间范围</span>
+          <div className="analytics-seg" role="group" aria-label="时间范围">
+            {[[0, '全部'], [1, '近1天'], [7, '近7天'], [30, '近30天']].map(([d, l]) => (
+              <button key={d} type="button" className={filter.days === d ? 'on' : ''} aria-pressed={filter.days === d} onClick={() => setFilter((f) => ({ ...f, days: d }))}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <label className="analytics-filter">
+          <span className="analytics-filter-label">来源</span>
+          <select className="analytics-select" value={filter.src} onChange={(e) => setFilter((f) => ({ ...f, src: e.target.value }))}>
+            {srcs.map((s) => <option key={s} value={s}>{s === 'all' ? '全部来源' : s}</option>)}
+          </select>
+        </label>
+        <label className="analytics-filter">
+          <span className="analytics-filter-label">域名</span>
+          <select className="analytics-select" value={filter.host} onChange={(e) => setFilter((f) => ({ ...f, host: e.target.value }))}>
+            {hosts.map((h) => <option key={h} value={h}>{h === 'all' ? '全部域名' : h}</option>)}
+          </select>
+        </label>
+        <span className="analytics-filters-spacer" />
+        {loading && <span className="analytics-loading"><span className="analytics-spinner sm" aria-hidden="true" /> 分析中…</span>}
+        <button type="button" className="analytics-refresh" onClick={() => setRefreshKey((v) => v + 1)} disabled={loading} title="重新读取埋点并分析">
+          <JbIcon name="update" size={12} /> 刷新
+        </button>
       </div>
 
-      {/* 概览 */}
-      <div className="eh-stats">
-        <span className="eh-stat">请求 {summary.total}</span>
-        <span className={`eh-stat ${summary.fail ? 'eh-stat-bad' : 'eh-stat-good'}`}>成功 {summary.ok} / 失败 {summary.fail}</span>
-        <span className="eh-stat">平均 {summary.avg}ms</span>
-        <span className="eh-stat">P95 {summary.p95}ms</span>
-        <span className="eh-stat">接口 {summary.endpoints} 个</span>
-      </div>
-
-      {/* 自动结论 */}
-      <div className="tool-section-head" style={{ color: 'var(--text-dim)', fontSize: 12 }}>自动结论（{insights.length}）</div>
-      {insights.length === 0 ? <div className="eh-stats"><span className="eh-stat eh-stat-good">✓ 未发现明显异常，整体平稳</span></div> : (
-        <div className="tool-section" style={{ gap: 6 }}>
-          {insights.map((it, i) => (
-            <div key={i} className={`insight-card insight-${it.sev}`}>
-              <span className="insight-ic">{it.icon}</span>
-              <div style={{ flex: 1 }}>
-                <span className="insight-tt">{it.title}</span>
-                <span className="insight-dt"> · {it.detail}</span>
-              </div>
-              {it.key && <button className="btn-secondary" onClick={() => setDrill(it.key)}>查看证据</button>}
-            </div>
-          ))}
+      {error && (
+        <div className="analytics-alert" role="status">
+          <JbIcon name="warning" size={13} /><span>{error}</span>
         </div>
       )}
 
-      {/* 全局 AI 分析 */}
-      <AiPanel kind="endpoints" filter={filter} />
-
-      {/* 接口榜（点行钻取） */}
-      <div className="tool-section-head" style={{ color: 'var(--text-dim)', fontSize: 12 }}>接口（点行钻取时间轴 / 参数变动 / 响应差异）</div>
-      <div style={{ maxHeight: 320, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8 }}>
-        <table className="analysis-table">
-          <thead><tr><th>接口</th><th>次数</th><th>失败</th><th>失败率</th><th>平均</th><th>P95</th></tr></thead>
-          <tbody>
-            {endpoints.map((e) => (
-              <tr key={e.key} className={drill === e.key ? 'sel' : ''} onClick={() => setDrill(e.key)}>
-                <td className="mono">{e.key}</td>
-                <td className="mono">{e.count}</td>
-                <td className={`mono ${e.fail ? 'bad' : ''}`}>{e.fail}</td>
-                <td className={`mono ${e.failRate > 0.3 ? 'bad' : ''}`}>{Math.round(e.failRate * 100)}%</td>
-                <td className="mono">{e.avg}ms</td>
-                <td className="mono">{e.p95}ms</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="analytics-kpis">
+        {kpis.map((k) => (
+          <div key={k.key} className={`analytics-kpi${k.alert ? ' is-alert' : ''}`}>
+            <span className={`analytics-kpi-ic palette-tint-${k.tone}`} aria-hidden="true"><JbIcon name={k.icon} size={14} /></span>
+            <div className="analytics-kpi-body">
+              <span className="analytics-kpi-label">{k.label}</span>
+              <span className={`analytics-kpi-val${k.valueTone ? ` tone-${k.valueTone}` : ''}`}>{k.valueNode || k.value}</span>
+            </div>
+          </div>
+        ))}
       </div>
 
-      {drillBody}
+      <section className="analytics-panel">
+        <div className="analytics-panel-head">
+          <span className="analytics-panel-ic palette-tint-orange" aria-hidden="true"><JbIcon name="quick-guide" size={14} /></span>
+          <div className="analytics-panel-copy">
+            <h2>自动结论</h2>
+            <p>根据当前筛选范围自动归纳异常与风险</p>
+          </div>
+          <span className="analytics-count" title="自动结论数量">{insights.length}</span>
+        </div>
+        {insights.length === 0 ? (
+          <div className="analytics-good"><JbIcon name="checkmark" size={14} /> 未发现明显异常，当前范围整体平稳</div>
+        ) : (
+          <div className="analytics-insights">
+            {insights.map((it, i) => (
+              <div key={i} className={`analytics-insight sev-${it.sev || 'info'}`}>
+                <span className="analytics-insight-ic" aria-hidden="true">{it.icon || '•'}</span>
+                <div className="analytics-insight-body">
+                  <div className="analytics-insight-title">{it.title}</div>
+                  <div className="analytics-insight-detail">{it.detail}</div>
+                </div>
+                {it.key && (
+                  <button type="button" className="analytics-evidence" onClick={() => setDrill(it.key)}>
+                    查看证据 <JbIcon name="chevron-right" size={10} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <AiPanel kind="endpoints" filter={filter} refreshToken={refreshKey} />
+
+      <section className="analytics-panel analytics-endpoints">
+        <div className="analytics-panel-head">
+          <span className="analytics-panel-ic palette-tint-purple" aria-hidden="true"><JbIcon name="parameters" size={14} /></span>
+          <div className="analytics-panel-copy">
+            <h2>接口榜单</h2>
+            <p>点击任意行查看时间轴、参数变动与响应差异</p>
+          </div>
+          <span className="analytics-count" title="接口数量">{endpoints.length}</span>
+        </div>
+        {endpoints.length === 0 ? (
+          <div className="analytics-empty">当前筛选下没有接口数据</div>
+        ) : (
+          <div className="analytics-table-wrap">
+            <table className="analytics-table">
+              <thead>
+                <tr>
+                  <th>接口</th>
+                  <th className="num">次数</th>
+                  <th className="num">失败</th>
+                  <th className="num">失败率</th>
+                  <th className="num">平均</th>
+                  <th className="num">P95</th>
+                </tr>
+              </thead>
+              <tbody>
+                {endpoints.map((e) => {
+                  const { method, path } = splitEndpointKey(e.key);
+                  const fr = Math.round(e.failRate * 100);
+                  return (
+                    <tr
+                      key={e.key}
+                      className={drill === e.key ? 'sel' : ''}
+                      onClick={() => setDrill(e.key)}
+                      title={`${e.key}\n点击查看时间轴、参数变动与响应差异`}
+                    >
+                      <td>
+                        <div className="analytics-endpoint">
+                          {method && <span className={`analytics-method method-${method}`}>{method}</span>}
+                          <span className="analytics-path"><span>{path}</span></span>
+                        </div>
+                      </td>
+                      <td className="num mono">{e.count}</td>
+                      <td className="num"><span className={e.fail ? 'analytics-bad' : 'analytics-zero'}>{e.fail}</span></td>
+                      <td className="num"><span className={fr > 30 ? 'analytics-rate bad' : fr > 0 ? 'analytics-rate warn' : 'analytics-rate'}>{fr}%</span></td>
+                      <td className="num mono">{e.avg}ms</td>
+                      <td className="num mono">{e.p95}ms</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {drillBody && drillEp && (
+        <section className="analytics-panel analytics-drill" ref={drillRef}>
+          <div className="analytics-panel-head">
+            <span className="analytics-panel-ic palette-tint-orange" aria-hidden="true"><JbIcon name="activity" size={14} /></span>
+            <div className="analytics-panel-copy">
+              <h2>证据与钻取</h2>
+              <p className="analytics-drill-key" title={drillEp.key}>{drillEp.key}</p>
+            </div>
+            <button type="button" className="analytics-close" title="关闭证据" aria-label="关闭证据" onClick={() => setDrill(null)}>
+              <JbIcon name="close" size={12} />
+            </button>
+          </div>
+          {drillBody}
+        </section>
+      )}
     </div>
   );
 }
@@ -580,13 +826,15 @@ function AnalysisTool() {
 export default function ToolsPanel({ tool, history, collections, diffPrefill }) {
   const meta = TOOLS.find((t) => t.key === tool) || TOOLS[0];
   return (
-    <div className="tools-panel">
+    <div className={`tools-panel tools-${meta.key}`}>
       <div className="page-header">
-        <span className="page-header-icon"><JbIcon name={meta.icon} size={16} /></span>
-        <span className="page-header-title">{meta.label}</span>
-        <span className="page-header-desc">{meta.desc}</span>
+        <span className="page-header-icon"><JbIcon name={meta.icon} size={17} /></span>
+        <div className="page-header-copy">
+          <span className="page-header-title">{meta.label}</span>
+          <span className="page-header-desc">{meta.desc}</span>
+        </div>
       </div>
-      <div className="tools-body">
+      <div className={`tools-body${meta.key === 'metrics' ? ' tools-body-fill' : ''}`}>
         {meta.key === 'codec' && <CodecTool />}
         {meta.key === 'timestamp' && <TimestampTool />}
         {meta.key === 'uuid' && <UuidTool />}
