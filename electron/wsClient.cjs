@@ -33,8 +33,12 @@ class WsManager {
     }
     this.connections.set(id, ws);
     this.emit(id, 'connecting', `正在连接 ${url}${protoList.length ? `（子协议 ${protoList.join(', ')}）` : ''}`);
-    ws.on('open', () => this.emit(id, 'open', `已连接 ${url}`));
+    ws.on('open', () => {
+      if (this.connections.get(id) !== ws) return;
+      this.emit(id, 'open', `已连接 ${url}`);
+    });
     ws.on('message', (data, isBinary) => {
+      if (this.connections.get(id) !== ws) return;
       if (isBinary) {
         // 二进制帧不猜测内容，展示帧大小（Buffer 或分片数组）
         const buf = Array.isArray(data) ? Buffer.concat(data) : data;
@@ -44,10 +48,14 @@ class WsManager {
       }
     });
     ws.on('close', (code, reason) => {
+      if (this.connections.get(id) !== ws) return;
       this.connections.delete(id);
       this.emit(id, 'close', `连接已关闭（code ${code}${reason && reason.length ? '，' + reason.toString() : ''}）`);
     });
-    ws.on('error', (e) => this.emit(id, 'error', e.message));
+    ws.on('error', (e) => {
+      if (this.connections.get(id) !== ws) return;
+      this.emit(id, 'error', e.message);
+    });
     return { ok: true };
   }
 
@@ -69,6 +77,9 @@ class WsManager {
     if (!ws) return { ok: false };
     this.connections.delete(id);
     try { ws.close(); } catch (e) { try { ws.terminate(); } catch (e2) { /* 已销毁 */ } }
+    // 先解除 map 关联，旧连接的异步 close/error 事件会被身份检查忽略；
+    // 手动断开在此直接通知一次，避免漏掉关闭事件或误伤同一 id 的新连接。
+    this.emit(id, 'close', '已断开连接');
     return { ok: true };
   }
 

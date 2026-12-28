@@ -27,6 +27,15 @@ class SseManager {
   /** 建立 SSE 连接；同 id 已存在时先断开旧连接 */
   connect({ id, url, headers = [], autoReconnect = true }) {
     if (!id || !url) return { ok: false, error: '缺少连接 id 或 URL' };
+    let parsed;
+    try {
+      parsed = new URL(url);
+    } catch (e) {
+      return { ok: false, error: 'URL 非法: ' + e.message };
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return { ok: false, error: 'SSE 仅支持 http / https 地址' };
+    }
     this.close(id);
     const rec = {
       url, headers, autoReconnect,
@@ -70,17 +79,37 @@ class SseManager {
       if (rec.closing) return;
       // 跟随 3xx 重定向（更新 rec.url 后原地重发，不计入退避）
       if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+        const tooMany = redirectCount >= 5;
+        let nextUrl = null;
+        let redirectError = '';
+        if (!tooMany) {
+          try {
+            nextUrl = new URL(res.headers.location, rec.url);
+            if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
+              redirectError = '不安全的 SSE 重定向协议: ' + nextUrl.protocol;
+            }
+          } catch (e) {
+            redirectError = 'SSE 重定向地址非法: ' + e.message;
+          }
+        }
+        rec.req = null; // 旧请求已失效，后续 error/end 不再计为当前连接事件
         req.destroy();
-        if (redirectCount >= 5) {
+        if (tooMany) {
           this.emit(id, 'error', 'SSE 重定向次数超过上限');
           return;
         }
-        rec.url = new URL(res.headers.location, rec.url).toString();
+        if (redirectError) {
+          this.emit(id, 'error', redirectError);
+          return;
+        }
+        rec.url = nextUrl.toString();
         this._open(id, rec, redirectCount + 1);
         return;
       }
       if (res.statusCode !== 200) {
         this.emit(id, 'error', `服务端返回 HTTP ${res.statusCode}`);
+        rec.req = null; // 本次请求已处理完，避免 res.end 再触发一次重连调度
+        res.resume(); // 丢弃响应体，释放底层连接
         this._scheduleReconnect(id, rec);
         return;
       }
@@ -122,20 +151,20 @@ class SseManager {
         }
       });
       res.on('end', () => {
-        if (rec.closing) return;
+        if (rec.closing || rec.req !== req) return;
         flush();
         this.emit(id, 'close', '服务端关闭了连接');
         this._scheduleReconnect(id, rec);
       });
       res.on('error', (e) => {
-        if (rec.closing) return;
+        if (rec.closing || rec.req !== req) return;
         this.emit(id, 'error', e.message);
         this._scheduleReconnect(id, rec);
       });
     });
 
     req.on('error', (e) => {
-      if (rec.closing) return; // 手动断开触发的 abort 不算错误
+      if (rec.closing || rec.req !== req) return; // 手动断开 / 重定向 / 被新连接替换的旧请求不算错误
       this.emit(id, 'error', e.message);
       this._scheduleReconnect(id, rec);
     });
