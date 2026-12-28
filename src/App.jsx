@@ -4052,6 +4052,16 @@ export default function App() {
 
             version={appVersion}
 
+            collectionsCount={collections.length}
+
+            environmentsCount={environments.length}
+
+            historyCount={history.length}
+
+            mockRunning={mockRunning}
+
+            mockRouteCount={(mock.routes || []).length}
+
             onNewRequest={handleNewTab}
 
             onOpenPalette={() => setPaletteOpen(true)}
@@ -4062,9 +4072,19 @@ export default function App() {
 
             onOpenAbout={() => setModal({ type: 'about' })}
 
-            recent={history.slice(0, 6)}
+            recent={history.slice(0, 5)}
 
             onOpenRecent={(item) => handleOpenHistoryItem(item, true)}
+
+            onImportCurl={() => setModal({ type: 'curl' })}
+
+            onOpenGlobals={() => openPageTab('env', { envId: '__globals__' })}
+
+            onOpenCollections={() => setCollectionsOpen(true)}
+
+            onOpenEnvs={() => { setCollectionsOpen(false); setActivity('env'); setPanelOpen(true); }}
+
+            onOpenHistory={() => { setCollectionsOpen(false); setActivity('history'); setPanelOpen(true); }}
 
           />
 
