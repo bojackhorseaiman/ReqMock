@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import VarInput from './VarInput.jsx';
 import { JbIcon } from './Icons.jsx';
+import SelectionCodecMenu from './SelectionCodecMenu.jsx';
 
 /**
  * 通用键值对编辑器（Params / Headers / Form 共用）
@@ -16,15 +17,22 @@ export default function KeyValueEditor({
   rows, onChange,
   keyPlaceholder = 'Key', valuePlaceholder = 'Value',
   keySuggestions = [], varNames = [], varMap = null, allowBulk = true,
-  label = '', lockedRows = [], toolbarExtra = null
+  label = '', lockedRows = [], toolbarExtra = null, columnHeaders = false,
+  enableOnHover = false
 }) {
   const [bulk, setBulk] = useState(false);
   const [showLocked, setShowLocked] = useState(true);
   const [copied, setCopied] = useState(false);
   const listId = useId();
   const [expandIdx, setExpandIdx] = useState(-1); // 当前弹出浮层展示值的行索引
+  const [popoverCopied, setPopoverCopied] = useState(false);
+  const [previewSelMenu, setPreviewSelMenu] = useState(null);
   const [encMenu, setEncMenu] = useState(null); // { x, y, index, start, end, text }
   const bodyRef = useRef(null);
+  const popoverRef = useRef(null);
+  const popoverCloseTimerRef = useRef(null);
+  const popoverSelectingRef = useRef(false);
+  const previewMenuOpenRef = useRef(false);
   // 幽灵行输入后待聚焦的目标 { index, field }
   const focusReq = useRef(null);
 
@@ -108,7 +116,7 @@ export default function KeyValueEditor({
     if (expandIdx < 0) return;
     const close = (e) => {
       const wrap = bodyRef.current && bodyRef.current.querySelector(`.kv-row[data-idx="${expandIdx}"] .kv-value-wrap`);
-      if (wrap && !wrap.contains(e.target) && !(encMenu)) {
+      if (wrap && !wrap.contains(e.target) && !(encMenu) && !previewMenuOpenRef.current) {
         setExpandIdx(-1);
       }
     };
@@ -116,39 +124,111 @@ export default function KeyValueEditor({
     return () => window.removeEventListener('mousedown', close);
   }, [expandIdx, encMenu]);
 
+  // 预览浮层交互：允许双击/拖拽选中文本，移入预览不会因输入框失焦而立刻关闭
+  const cancelPopoverClose = () => {
+    if (popoverCloseTimerRef.current) {
+      clearTimeout(popoverCloseTimerRef.current);
+      popoverCloseTimerRef.current = null;
+    }
+  };
+  const schedulePopoverClose = (idx) => {
+    cancelPopoverClose();
+    popoverCloseTimerRef.current = setTimeout(() => {
+      popoverCloseTimerRef.current = null;
+      if (popoverSelectingRef.current) return;
+      const pop = popoverRef.current;
+      if (pop && pop.matches(':hover')) return;
+      if (previewMenuOpenRef.current) return;
+      setExpandIdx((cur) => (cur === idx ? -1 : cur));
+    }, 220);
+  };
+  useEffect(() => {
+    const onUp = () => {
+      if (!popoverSelectingRef.current) return;
+      popoverSelectingRef.current = false;
+      const pop = popoverRef.current;
+      if (!pop || !pop.matches(':hover')) schedulePopoverClose(expandIdx);
+    };
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mouseup', onUp);
+      cancelPopoverClose();
+    };
+  }, [expandIdx]);
+
+  const copyExpandedValue = async (value) => {
+    try {
+      await navigator.clipboard.writeText(String(value ?? ''));
+      setPopoverCopied(true);
+      setTimeout(() => setPopoverCopied(false), 1200);
+    } catch (e) { /* 剪贴板不可用时保留选中文本供手动复制 */ }
+  };
+
+  const selectPreviewText = (e) => {
+    const el = e.currentTarget;
+    e.stopPropagation();
+    cancelPopoverClose();
+    // 放到下一帧：先让浏览器完成原生双击选词，再扩展为选中完整内容
+    requestAnimationFrame(() => {
+      const selection = window.getSelection && window.getSelection();
+      if (!selection) return;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+  };
+
+  const openPreviewSelectionMenu = (e) => {
+    const selection = window.getSelection && window.getSelection();
+    const text = selection ? selection.toString() : '';
+    if (!text.trim()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancelPopoverClose();
+    previewMenuOpenRef.current = true;
+    setPreviewSelMenu({ x: e.clientX, y: e.clientY, text });
+  };
+
   return (
-    <div className="kv-editor">
+    <div className={`kv-editor${columnHeaders ? ' col-heads' : ''}${enableOnHover ? ' enable-on-hover' : ''}`}>
       <div className="kv-toolbar">
-        {label && <span className="kv-toolbar-label">{label}</span>}
-        {toolbarExtra}
+        <span className="kv-toolbar-lead">
+          {label && <span className="kv-toolbar-label">{label}</span>}
+          {toolbarExtra}
+        </span>
         <span className="flex-spacer" />
-        {lockedRows.length > 0 && !bulk && (
-          <button
-            className={`icon-btn ${showLocked ? '' : 'on'}`}
-            title={showLocked ? '隐藏自动生成项' : '显示自动生成项'}
-            onClick={() => setShowLocked((v) => !v)}
-          >
-            <JbIcon name={showLocked ? 'eye' : 'eye-crossed'} size={14} />
+        <span className="kv-toolbar-actions">
+          {lockedRows.length > 0 && !bulk && (
+            <button
+              className={`icon-btn ${showLocked ? '' : 'on'}`}
+              title={showLocked ? '隐藏自动生成项' : '显示自动生成项'}
+              aria-label={showLocked ? '隐藏自动生成项' : '显示自动生成项'}
+              onClick={() => setShowLocked((v) => !v)}
+            >
+              <JbIcon name={showLocked ? 'eye' : 'eye-crossed'} size={14} />
+            </button>
+          )}
+          {allowBulk && (
+            <button
+              className={`icon-btn kv-bulk-btn ${bulk ? 'on' : ''}`}
+              title={bulk ? '返回表格编辑' : '批量文本编辑'}
+              aria-label={bulk ? '返回表格编辑' : '批量文本编辑'}
+              onClick={() => setBulk((v) => !v)}
+            >{'{}'}</button>
+          )}
+          <button className="icon-btn" title="复制全部为文本" aria-label="复制全部为文本" disabled={!hasContent} onClick={copyAll}>
+            {copied ? <span className="kv-copied"><JbIcon name="checkmark" size={12} /></span> : <JbIcon name="copy" size={14} />}
           </button>
-        )}
-        {allowBulk && (
-          <button
-            className={`icon-btn kv-bulk-btn ${bulk ? 'on' : ''}`}
-            title={bulk ? '返回表格编辑' : '批量文本编辑'}
-            onClick={() => setBulk((v) => !v)}
-          >{'{}'}</button>
-        )}
-        <button className="icon-btn" title="复制全部为文本" disabled={!hasContent} onClick={copyAll}>
-          {copied ? <span className="kv-copied"><JbIcon name="checkmark" size={12} /></span> : <JbIcon name="copy" size={14} />}
-        </button>
-        {!bulk && (
-          <button className="icon-btn" title="新增一行" onClick={add}>
-            <JbIcon name="add" size={14} />
+          {!bulk && (
+            <button className="icon-btn" title="新增一行" aria-label="新增一行" onClick={add}>
+              <JbIcon name="add" size={14} />
+            </button>
+          )}
+          <button className="icon-btn" title="清空全部" aria-label="清空全部" disabled={!hasContent} onClick={() => onChange([])}>
+            <JbIcon name="trash" size={14} />
           </button>
-        )}
-        <button className="icon-btn" title="清空全部" disabled={!hasContent} onClick={() => onChange([])}>
-          <JbIcon name="trash" size={14} />
-        </button>
+        </span>
       </div>
 
       {bulk ? (
@@ -163,7 +243,16 @@ export default function KeyValueEditor({
           <div className="env-hint">格式：<code>key: value</code>，行首加 <code>#</code> 表示禁用该行</div>
         </>
       ) : (
-        <div ref={bodyRef}>
+        <>
+          {columnHeaders && (
+            <div className="kv-col-head" aria-hidden="true">
+              {!enableOnHover && <span className="kv-col-check" />}
+              <span className="kv-col-key">{keyPlaceholder}</span>
+              <span className="kv-col-val">{valuePlaceholder}</span>
+              <span className="kv-col-pad" />
+            </div>
+          )}
+          <div ref={bodyRef}>
           {keySuggestions.length > 0 && (
             <datalist id={listId}>
               {keySuggestions.map((s) => <option key={s} value={s} />)}
@@ -180,7 +269,7 @@ export default function KeyValueEditor({
               >
                 {lockedRows.map((row) => (
                   <div key={row.key} className="kv-row kv-locked" title={row.hint || '由 ReqMock 在发送时自动生成'}>
-                    <input type="checkbox" checked disabled />
+                    {!enableOnHover && <input type="checkbox" checked disabled />}
                     <span className="kv-locked-key">
                       {row.key}
                       <span className="kv-lock-icon" aria-hidden="true">{row.mark ? <JbIcon name={row.mark} size={12} /> : <JbIcon name="lock" size={12} />}</span>
@@ -188,18 +277,21 @@ export default function KeyValueEditor({
                     {row.value
                       ? <span className="kv-locked-value">{row.value}</span>
                       : <span className="kv-locked-value kv-locked-auto">默认自动生成</span>}
+                    {enableOnHover && <span className="kv-row-actions" />}
                   </div>
                 ))}
               </motion.div>
             )}
           </AnimatePresence>
           {rows.map((row, i) => (
-            <div key={i} className="kv-row" data-idx={i}>
-              <input
-                type="checkbox"
-                checked={row.enabled !== false}
-                onChange={(e) => update(i, 'enabled', e.target.checked)}
-              />
+            <div key={i} className={`kv-row${row.enabled === false ? ' kv-disabled' : ''}`} data-idx={i}>
+              {!enableOnHover && (
+                <input
+                  type="checkbox"
+                  checked={row.enabled !== false}
+                  onChange={(e) => update(i, 'enabled', e.target.checked)}
+                />
+              )}
               <input
                 className="kv-key"
                 placeholder={keyPlaceholder}
@@ -213,7 +305,6 @@ export default function KeyValueEditor({
                   className="kv-value"
                   placeholder={valuePlaceholder}
                   value={row.value}
-                  title={(row.value || '').length > 40 ? row.value : undefined}
                   varNames={varNames}
                   varMap={varMap}
                   highlight="vars"
@@ -225,19 +316,70 @@ export default function KeyValueEditor({
                       setExpandIdx(i);
                     }
                   }}
-                onBlur={() => { if (expandIdx === i && !encMenu) setTimeout(() => setExpandIdx(-1), 200); }}
+                onBlur={() => { if (expandIdx === i && !encMenu) schedulePopoverClose(i); }}
                 />
                 {expandIdx === i && (row.value || '').length > 0 && (
-                  <div className="kv-value-popover">
-                    <div className="kv-value-popover-content">{row.value}</div>
+                  <div
+                    ref={popoverRef}
+                    className="kv-value-popover"
+                    onMouseEnter={() => { cancelPopoverClose(); setPopoverCopied(false); }}
+                    onMouseLeave={() => schedulePopoverClose(i)}
+                    onMouseDown={() => { popoverSelectingRef.current = true; cancelPopoverClose(); }}
+                    onMouseUp={() => { popoverSelectingRef.current = false; }}
+                  >
+                    <div className="kv-value-popover-head">
+                      <span className="kv-value-popover-title">完整值</span>
+                      <span className="kv-value-popover-hint">双击全选 · 可拖拽选择</span>
+                      <button
+                        type="button"
+                        className={`kv-value-popover-copy${popoverCopied ? ' copied' : ''}`}
+                        title="复制完整值"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={() => copyExpandedValue(row.value)}
+                      >
+                        <JbIcon name={popoverCopied ? 'checkmark' : 'copy'} size={11} />
+                        {popoverCopied ? '已复制' : '复制'}
+                      </button>
+                    </div>
+                    <div
+                      className="kv-value-popover-content"
+                      title="双击选中完整内容"
+                      onDoubleClick={selectPreviewText}
+                      onContextMenu={openPreviewSelectionMenu}
+                    >{row.value}</div>
+                    <SelectionCodecMenu
+                      selection={previewSelMenu}
+                      onClose={() => {
+                        previewMenuOpenRef.current = false;
+                        setPreviewSelMenu(null);
+                        schedulePopoverClose(i);
+                      }}
+                    />
                   </div>
                 )}
               </span>
-              <span className="item-delete" title="删除此行" onClick={() => remove(i)}>×</span>
+              {enableOnHover ? (
+                <span className="kv-row-actions">
+                  <button
+                    type="button"
+                    className={`kv-enable-btn${row.enabled === false ? ' off' : ''}`}
+                    title={row.enabled === false
+                      ? '启用此变量：恢复参与请求变量替换与 .env 导出'
+                      : '停用此变量：保留配置，但不参与请求变量替换与 .env 导出'}
+                    aria-label={`${row.enabled === false ? '启用' : '停用'}变量 ${row.key || '未命名'}`}
+                    onClick={() => update(i, 'enabled', row.enabled === false)}
+                  >
+                    <JbIcon name={row.enabled === false ? 'eye-crossed' : 'eye'} size={13} />
+                  </button>
+                  <span className="item-delete" title="删除此行" onClick={() => remove(i)}>×</span>
+                </span>
+              ) : (
+                <span className="item-delete" title="删除此行" onClick={() => remove(i)}>×</span>
+              )}
             </div>
           ))}
           <div className="kv-row kv-ghost">
-            <input type="checkbox" checked={false} disabled />
+            {!enableOnHover && <input type="checkbox" checked={false} disabled />}
             <input
               className="kv-key"
               placeholder={`${keyPlaceholder} ${rows.length + 1}`}
@@ -250,9 +392,16 @@ export default function KeyValueEditor({
               value=""
               onChange={(e) => ghostInput('value', e.target.value)}
             />
-            <span className="item-delete kv-ghost-pad">×</span>
+            {enableOnHover ? (
+              <span className="kv-row-actions kv-ghost-actions">
+                <span className="item-delete kv-ghost-pad">×</span>
+              </span>
+            ) : (
+              <span className="item-delete kv-ghost-pad">×</span>
+            )}
           </div>
-        </div>
+          </div>
+        </>
       )}
       {encMenu && (
         <div

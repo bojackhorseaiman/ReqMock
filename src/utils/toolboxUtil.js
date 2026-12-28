@@ -27,6 +27,67 @@ export function urlDecode(s) {
   return decodeURIComponent(String(s ?? '').replace(/\+/g, '%20'));
 }
 
+/** 拆分完整 URL 的协议+域名与前后的路径/参数部分（仅识别带 scheme 的 URL） */
+const URL_ORIGIN_RE = /^([a-zA-Z][\w+.-]*:\/\/[^/?#]+)([\s\S]*)$/;
+
+function decodeQueryPart(value) {
+  return decodeURIComponent(value.replace(/\+/g, ' '));
+}
+
+/**
+ * 对完整 URL 的选区执行编码/解码时，协议与域名保持原样，只转换路径和参数；
+ * 路径分隔符（/）、参数分隔符（? & =）与 hash 分隔符保持结构。
+ * 选区不是完整 URL 时保持原 urlEncode / urlDecode 的组件级行为。
+ */
+export function transformUrlSelection(input, mode = 'decode') {
+  const text = String(input ?? '');
+  const m = URL_ORIGIN_RE.exec(text);
+  if (!m) return mode === 'encode' ? urlEncode(text) : urlDecode(text);
+  const origin = m[1];
+  const tail = m[2];
+  if (!tail) return origin;
+
+  let working = tail;
+  let hash = '';
+  const hashIdx = working.indexOf('#');
+  if (hashIdx >= 0) {
+    hash = working.slice(hashIdx + 1);
+    working = working.slice(0, hashIdx);
+  }
+  let query = null;
+  const qIdx = working.indexOf('?');
+  if (qIdx >= 0) {
+    query = working.slice(qIdx + 1);
+    working = working.slice(0, qIdx);
+  }
+
+  const mapSegments = (value, sep, fn) => value.split(sep).map(fn).join(sep);
+  const encodePath = (path) => mapSegments(path, '/', encodeURIComponent);
+  const encodeQuery = (q) => mapSegments(q, '&', (pair) => {
+    const i = pair.indexOf('=');
+    if (i < 0) return encodeURIComponent(pair);
+    return encodeURIComponent(pair.slice(0, i)) + '=' + encodeURIComponent(pair.slice(i + 1));
+  });
+  const decodePath = (path) => mapSegments(path, '/', decodeURIComponent);
+  const decodeQuery = (q) => mapSegments(q, '&', (pair) => {
+    const i = pair.indexOf('=');
+    if (i < 0) return decodeQueryPart(pair);
+    return decodeQueryPart(pair.slice(0, i)) + '=' + decodeQueryPart(pair.slice(i + 1));
+  });
+
+  let path;
+  if (mode === 'encode') {
+    path = encodePath(working);
+    if (query !== null) query = encodeQuery(query);
+    if (hash) hash = encodeURI(hash);
+  } else {
+    path = decodePath(working);
+    if (query !== null) query = decodeQuery(query);
+    if (hash) hash = decodeURIComponent(hash);
+  }
+  return origin + path + (query !== null ? '?' + query : '') + (hash ? '#' + hash : '');
+}
+
 /** JSON 字符串转义（不含首尾引号） */
 export function jsonEscape(s) {
   return JSON.stringify(String(s ?? '')).slice(1, -1);
