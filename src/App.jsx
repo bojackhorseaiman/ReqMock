@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 
-import { motion, AnimatePresence, MotionConfig, useAnimate } from 'framer-motion';
+import { motion, AnimatePresence, useAnimate } from 'framer-motion';
 
 import { toastSlide, popoverRise } from './utils/motionPresets.js';
 
@@ -3659,7 +3659,6 @@ export default function App() {
 
   return (
 
-    <MotionConfig reducedMotion="user">
 
     <div className="app">
 
@@ -4844,9 +4843,6 @@ export default function App() {
 
     </div>
 
-    </MotionConfig>
-
   );
 
 }
-

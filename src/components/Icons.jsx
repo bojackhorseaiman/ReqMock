@@ -53,6 +53,8 @@ import collapseAllSvg from '@jetbrains/icons/collapse-all.svg?raw';
 import locateSvg from '@jetbrains/icons/locate.svg?raw';
 import moreOptionsSvg from '@jetbrains/icons/more-options.svg?raw';
 import doubleChevronRightSvg from '@jetbrains/icons/double-chevron-right.svg?raw';
+import codeSvg from '@jetbrains/icons/code.svg?raw';
+import articleSvg from '@jetbrains/icons/article.svg?raw';
 
 /** 图标名 -> SVG 源码映射，新增图标时在此登记 */
 export const ICONS = {
@@ -108,7 +110,9 @@ export const ICONS = {
   'collapse-all': collapseAllSvg,
   locate: locateSvg,
   'more-options': moreOptionsSvg,
-  'double-chevron-right': doubleChevronRightSvg
+  'double-chevron-right': doubleChevronRightSvg,
+  code: codeSvg,
+  article: articleSvg
 };
 
 /**

@@ -21,6 +21,7 @@ const LEAD = 9;          // 播入场动画的卡片数（16ms 错开，最后�
 const FIRST_BATCH = 40;  // 切换后首帧渲染的卡片数
 
 const METHOD_SHORT = { DELETE: 'DEL', OPTIONS: 'OPT' };
+const NAV_TONES = ['blue', 'green', 'orange', 'purple', 'cyan', 'red'];
 const displayName = (r) => (r.name && r.name !== '未命名请求' ? r.name : nameFromUrl(r.url));
 const okStatus = (s) => typeof s === 'number' && s < 400;
 const RECENT_MAX = 60;
@@ -44,8 +45,6 @@ function relTime(iso) {
   if (s < 86400 * 30) return `${Math.floor(s / 86400)} 天前`;
   return new Date(t).toLocaleDateString();
 }
-
-const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export default function CollectionsPopover(props) {
   const { open, barRef, btnRef } = props;
@@ -194,7 +193,7 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
   // 入场动画：只切换容器 class 重播前 LEAD 张卡片的动画，不重建 DOM（以前是换 key 整体重挂载）
   const bump = () => {
     const el = animRef.current;
-    if (!el || reduceMotion()) return;
+    if (!el) return;
     el.classList.remove('cpop-anim-stagger');
     void el.offsetWidth;
     el.classList.add('cpop-anim-stagger');
@@ -301,7 +300,7 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
   const flashEditor = () => {
     setTimeout(() => {
       const bar = document.querySelector('.request-bar');
-      if (!bar || reduceMotion()) return;
+      if (!bar) return;
       bar.classList.remove('cpop-flash'); void bar.offsetWidth; bar.classList.add('cpop-flash');
       setTimeout(() => bar.classList.remove('cpop-flash'), 800);
     }, 60);
@@ -390,7 +389,7 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
     let pull = 0; let timer = null;
     const onWheel = (e) => {
       const inner = innerRef.current;
-      if (!inner || reduceMotion()) return;
+      if (!inner) return;
       const atTop = el.scrollTop <= 0;
       const atBot = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
       if (!((atTop && e.deltaY < 0) || (atBot && e.deltaY > 0))) return;
@@ -493,6 +492,9 @@ const PopBody = memo(function PopBody({ hRef, open, collections, pinnedIds, open
                         style={si < LEAD ? { '--i': si } : undefined}
                         onContextMenu={s.nodeId ? (e) => openMenu(e, s.nodeKind || 'folder', s.nodeId, index.nodes.get(s.nodeId) ? index.nodes.get(s.nodeId).node.name : '') : undefined}
                       >
+                        <span className={`cpop-sec-ic palette-tint-${NAV_TONES[si % NAV_TONES.length]}`} aria-hidden="true">
+                          <JbIcon name="folder" size={12} />
+                        </span>
                         <b>{s.title}</b>
                         {s.sub && <span className="cpop-sec-sub">{s.sub}</span>}
                         <span className="cpop-sec-c">{all.length}</span>
@@ -585,7 +587,11 @@ function NavPane({ collections, curNav, activeTop, pinnedCount, recentCount, sea
       onContextMenu={opts.menuKind ? (e) => onMenu(e, opts.menuKind, id, opts.name || label) : undefined}
       title={opts.title}
     >
-      {opts.icon && <span className="cpop-ni-ic"><JbIcon name={opts.icon} size={13} /></span>}
+      {opts.icon && (
+        <span className={`cpop-ni-ic palette-tint-${opts.tone || 'blue'}`} aria-hidden="true">
+          <JbIcon name={opts.icon} size={13} />
+        </span>
+      )}
       <span className="cpop-ni-nm">{label}</span>
       {activeTop === id && <span className="cpop-ni-cur" title="当前请求在这里" />}
       <span className="cpop-ni-c">{count}</span>
@@ -598,17 +604,29 @@ function NavPane({ collections, curNav, activeTop, pinnedCount, recentCount, sea
   return (
     <div className="cpop-nav" ref={boxRef}>
       <div className="cpop-nav-ind" style={ind ? { transform: `translateY(${ind.top}px)`, height: ind.height, opacity: 1 } : { opacity: 0 }} />
-      {item('pin', '置顶', pinnedCount, { icon: 'pin' })}
-      {item('recent', '最近发送', recentCount, { icon: 'time' })}
-      {(collections || []).map((c) => (
+      {item('pin', '置顶', pinnedCount, { icon: 'pin', tone: 'orange' })}
+      {item('recent', '最近发送', recentCount, { icon: 'time', tone: 'blue' })}
+      {(collections || []).length > 0 && (
+        <>
+          <div className="cpop-nav-sep" />
+          <div className="cpop-nav-label">集合与文件夹</div>
+        </>
+      )}
+      {(collections || []).map((c, ci) => (
         <React.Fragment key={c.id}>
           <div className="cpop-ng" onContextMenu={(e) => onMenu(e, 'collection', c.id, c.name)} title={c.doc || c.name}>
+            <span className={`cpop-ng-ic palette-tint-${NAV_TONES[ci % NAV_TONES.length]}`} aria-hidden="true">
+              <JbIcon name="archive" size={11} />
+            </span>
             <span className="cpop-ng-nm">{c.name}</span>
             <span className="cpop-ng-c">{countRequests(c)}</span>
             <span className="cpop-ni-more" title="集合操作" onClick={(e) => onMenu(e, 'collection', c.id, c.name)}><JbIcon name="more-options" size={13} /></span>
           </div>
-          {((c.requests || []).length > 0 || (c.folders || []).length === 0) && item(c.id, '根目录', (c.requests || []).length, { dim: true, title: '集合根目录下的请求' })}
-          {(c.folders || []).map((f) => item(f.id, f.name, countRequests(f), { menuKind: 'folder', name: f.name, title: f.name }))}
+          {((c.requests || []).length > 0 || (c.folders || []).length === 0) && item(c.id, '根目录', (c.requests || []).length, { dim: true, title: '集合根目录下的请求', icon: 'folder', tone: 'gray' })}
+          {(c.folders || []).map((f, fi) => item(f.id, f.name, countRequests(f), {
+            menuKind: 'folder', name: f.name, title: f.name,
+            icon: 'folder', tone: NAV_TONES[fi % NAV_TONES.length]
+          }))}
         </React.Fragment>
       ))}
     </div>
@@ -665,15 +683,15 @@ const Card = memo(function Card({ req, idx, where, same, last, sending, inTab, s
     >
       <div className="cpop-r1">
         <span className={`cpop-badge method-${method}`}>{METHOD_SHORT[method] || method}</span>
-        <span className="cpop-cn">{displayName(req)}</span>
+        <span className="cpop-cn" title={displayName(req)}>{displayName(req)}</span>
         {inTab && <span className="cpop-tabdot" title="已在标签中打开" />}
       </div>
-      <div className="cpop-cp"><span>{path || '（无 URL）'}</span></div>
+      <div className="cpop-cp"><span title={path || '（无 URL）'}>{path || '（无 URL）'}</span></div>
       <div className="cpop-r3">
         {where ? <span className="cpop-where" title={where}>{where}</span> : host && (
           fixed
-            ? <span className="cpop-host fixed" title="固定域名，切换环境不起作用"><JbIcon name="earth" size={11} />{host}</span>
-            : <span className="cpop-host" title="环境变量">{host}</span>
+            ? <span className="cpop-host fixed" title={`固定域名：${host}（切换环境不起作用）`}><JbIcon name="earth" size={10} />{host}</span>
+            : <span className="cpop-host var" title={`环境变量：${host}`}><JbIcon name="link" size={10} />{host}</span>
         )}
         {same > 1 && <span className="cpop-same" title={`同接口共 ${same} 条，点开查看列表`} onClick={(e) => { e.stopPropagation(); onSame(req); }}>×{same}</span>}
         <span className="cpop-sp" />
