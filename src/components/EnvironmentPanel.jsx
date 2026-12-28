@@ -51,8 +51,9 @@ function uid() {
 }
 
 /**
- * 环境编辑面板（主区域）：环境名称 + 警示色 + 变量键值表；isGlobal 时为全局变量模式
- * 生效预览：展示与全局变量/激活环境合并后最终生效的变量值及来源
+ * 环境编辑面板（主区域）：环境头卡（名称 / 激活状态 / 警示色 / 生效预览）
+ * + 变量卡片（列标题、键值表、文件导入导出）。
+ * isGlobal 时为全局变量模式；生效预览展示与全局变量/激活环境合并后最终生效的值及来源。
  */
 export default function EnvironmentPanel({ environment, isActive, isGlobal, globals = [], activeEnv = null, onChange, onDelete, onActivate, onExport }) {
   const [showPreview, setShowPreview] = useState(false);
@@ -60,7 +61,13 @@ export default function EnvironmentPanel({ environment, isActive, isGlobal, glob
   if (!environment) {
     return (
       <div className="env-panel">
-        <div className="response-placeholder">在左侧选择或新建一个环境</div>
+        <div className="env-page">
+          <div className="env-empty">
+            <span className="env-empty-ic" aria-hidden="true"><JbIcon name="earth" size={20} /></span>
+            <b>选择一个环境开始编辑</b>
+            <span>在左侧选择环境，或点击“新建环境”创建第一个环境。</span>
+          </div>
+        </div>
       </div>
     );
   }
@@ -86,113 +93,179 @@ export default function EnvironmentPanel({ environment, isActive, isGlobal, glob
     override: isGlobal ? `被「${previewEnv ? previewEnv.name : '环境'}」覆盖` : '覆盖全局'
   };
 
+  const rows = environment.variables || [];
+  const varCount = rows.length;
+  const enabledCount = rows.filter((v) => v.enabled !== false && v.key).length;
+
+  async function handleImportDotEnv() {
+    const res = await window.api.importFile({ filters: [{ name: '.env', extensions: ['env', 'txt', '*'] }] });
+    if (!res || !res.content) return;
+    const parsed = parseDotEnv(res.content);
+    if (parsed.length === 0) return;
+    const vars = [...(environment.variables || [])];
+    for (const item of parsed) {
+      const idx = vars.findIndex((v) => v.key === item.key);
+      if (idx >= 0) {
+        vars[idx] = { ...vars[idx], value: item.value, enabled: true };
+      } else {
+        vars.push({ id: uid(), key: item.key, value: item.value, enabled: true });
+      }
+    }
+    onChange({ ...environment, variables: vars });
+  }
+
+  async function handleExportDotEnv() {
+    const content = serializeDotEnv(environment.variables);
+    const defaultName = `${environment.name || 'env'}.env`;
+    await window.api.exportFile({ content, defaultName, filters: [{ name: '.env', extensions: ['env'] }] });
+  }
+
   return (
     <div className="env-panel">
-      <div className="env-header">
-        {isGlobal ? (
-          <span className="env-name-input env-name-static"><JbIcon name="galaxy" size={13} /> 全局变量</span>
-        ) : (
-          <input
-            className="env-name-input"
-            value={environment.name}
-            onChange={(e) => onChange({ ...environment, name: e.target.value })}
-            placeholder="环境名称"
-          />
-        )}
-        {!isGlobal && (isActive
-          ? <span className="env-active-badge">当前激活</span>
-          : <button className="btn-secondary" onClick={() => onActivate(environment.id)}>设为激活</button>)}
-        {!isGlobal && (
-          <span className="env-color-picker" title="环境警示色：显示在顶栏切换器与请求栏，避免发错环境">
-            {ENV_COLORS.map((c) => (
-              <span
-                key={c}
-                className={`ctx-color ${environment.color === c ? 'on' : ''}`}
-                style={{ background: c }}
-                onClick={() => onChange({ ...environment, color: environment.color === c ? '' : c })}
-              />
-            ))}
-          </span>
-        )}
-        <span className="flex-spacer" />
-        <button
-          className={`btn-secondary ${showPreview ? 'btn-toggled' : ''}`}
-          title="预览与全局变量合并后的最终生效值"
-          onClick={() => setShowPreview((v) => !v)}
-        >生效预览</button>
-        {onExport && (
-          <button className="btn-secondary" title="导出为 JSON 文件" onClick={() => onExport(environment)}>导出</button>
-        )}
-        <button
-          className="btn-secondary btn-env-file"
-          title="导入 .env 文件，合并到当前环境变量（同名覆盖）"
-          onClick={async () => {
-            const res = await window.api.importFile({ filters: [{ name: '.env', extensions: ['env', 'txt', '*'] }] });
-            if (!res || !res.content) return;
-            const parsed = parseDotEnv(res.content);
-            if (parsed.length === 0) return;
-            const vars = [...(environment.variables || [])];
-            for (const item of parsed) {
-              const idx = vars.findIndex((v) => v.key === item.key);
-              if (idx >= 0) {
-                vars[idx] = { ...vars[idx], value: item.value, enabled: true };
-              } else {
-                vars.push({ id: uid(), key: item.key, value: item.value, enabled: true });
-              }
-            }
-            onChange({ ...environment, variables: vars });
-          }}
-        >导入 .env</button>
-        <button
-          className="btn-secondary btn-env-file"
-          title="导出当前环境变量为 .env 格式文件"
-          onClick={async () => {
-            const content = serializeDotEnv(environment.variables);
-            const defaultName = `${environment.name || 'env'}.env`;
-            await window.api.exportFile({ content, defaultName, filters: [{ name: '.env', extensions: ['env'] }] });
-          }}
-        >导出 .env</button>
-        {!isGlobal && (
-          <button className="btn-secondary btn-danger" onClick={() => onDelete(environment.id)}>删除环境</button>
-        )}
-      </div>
-      <div className="env-hint">
-        {isGlobal
-          ? <>全局变量对所有环境生效，无需激活；与激活环境同名时以环境变量为准</>
-          : <>变量在请求的 URL / Params / Headers / Body 中以 <code>{'{{变量名}}'}</code> 引用，仅激活环境生效</>}
-      </div>
-      <AnimatePresence initial={false}>
-        {showPreview && (
-          <motion.div
-            className="env-preview"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.15, ease: 'easeOut' }}
-          >
-            <div className="env-preview-title">
-              {isGlobal
-                ? (previewEnv ? `与激活环境「${previewEnv.name}」合并后的最终生效值` : '未激活环境，以下为当前生效的全局变量')
-                : `该环境激活时，与全局变量合并后的最终生效值${isActive ? '（当前即此结果）' : ''}`}
-            </div>
-            {previewEntries.length === 0 && <div className="empty-hint">暂无启用的变量</div>}
-            {previewEntries.map((e) => (
-              <div key={e.key} className="env-preview-row" title={`{{${e.key}}}`}>
-                <span className="env-preview-key">{e.key}</span>
-                <span className="env-preview-val">{String(e.value) || '（空）'}</span>
-                <span className={`env-preview-src env-preview-src-${e.source}`}>{sourceLabel[e.source]}</span>
+      <div className="env-page">
+        <section className="env-hero">
+          <div className="env-hero-main">
+            <span className={`env-hero-ic palette-tint-${isGlobal ? 'purple' : 'blue'}`} aria-hidden="true">
+              <JbIcon name={isGlobal ? 'galaxy' : 'earth'} size={18} />
+            </span>
+            <div className="env-hero-id">
+              <div className="env-name-row">
+                {isGlobal ? (
+                  <span className="env-name-input env-name-static">全局变量</span>
+                ) : (
+                  <input
+                    className="env-name-input"
+                    value={environment.name}
+                    onChange={(e) => onChange({ ...environment, name: e.target.value })}
+                    placeholder="环境名称"
+                    aria-label="环境名称"
+                    spellCheck={false}
+                  />
+                )}
+                {!isGlobal && (isActive
+                  ? <span className="env-active-badge"><span className="env-active-dot" aria-hidden="true" />当前激活</span>
+                  : onActivate && (
+                    <button type="button" className="btn-primary env-activate-btn" onClick={() => onActivate(environment.id)}>
+                      <JbIcon name="checkmark" size={12} /> 设为激活
+                    </button>
+                  ))}
               </div>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <div className="env-vars">
-        <KeyValueEditor
-          rows={environment.variables}
-          onChange={(rows) => onChange({ ...environment, variables: rows })}
-          keyPlaceholder="变量名"
-          valuePlaceholder="变量值"
-        />
+              {!isGlobal && (
+                <div className="env-color-row">
+                  <span className="env-color-label">警示色</span>
+                  <span className="env-color-picker" title="环境警示色：显示在顶栏切换器与请求栏，避免发错环境">
+                    {ENV_COLORS.map((c, i) => (
+                      <span
+                        key={c}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`使用警示色 ${i + 1}`}
+                        aria-pressed={environment.color === c}
+                        className={`ctx-color ${environment.color === c ? 'on' : ''}`}
+                        style={{ background: c }}
+                        title={environment.color === c ? '再次点击清除警示色' : '设为环境警示色'}
+                        onClick={() => onChange({ ...environment, color: environment.color === c ? '' : c })}
+                      />
+                    ))}
+                  </span>
+                </div>
+              )}
+            </div>
+            <span className="flex-spacer" />
+            <div className="env-hero-actions">
+              <button
+                type="button"
+                className={`btn-secondary env-preview-btn${showPreview ? ' is-on' : ''}`}
+                aria-pressed={showPreview}
+                title="预览与全局变量合并后的最终生效值"
+                onClick={() => setShowPreview((v) => !v)}
+              >
+                <JbIcon name="eye" size={13} /> 生效预览
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <div className="env-hint env-hint-bar">
+          <JbIcon name="info" size={12} />
+          <span>
+            {isGlobal
+              ? '全局变量对所有环境生效，无需激活；与激活环境同名时以环境变量为准'
+              : <>变量在请求的 URL / Params / Headers / Body 中以 <code>{'{{变量名}}'}</code> 引用，仅激活环境生效</>}
+          </span>
+        </div>
+
+        <AnimatePresence initial={false}>
+          {showPreview && (
+            <motion.div
+              className="env-preview"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.15, ease: 'easeOut' }}
+            >
+              <div className="env-preview-title">
+                {isGlobal
+                  ? (previewEnv ? `与激活环境「${previewEnv.name}」合并后的最终生效值` : '未激活环境，以下为当前生效的全局变量')
+                  : `该环境激活时，与全局变量合并后的最终生效值${isActive ? '（当前即此结果）' : ''}`}
+              </div>
+              {previewEntries.length === 0 && <div className="empty-hint">暂无启用的变量</div>}
+              {previewEntries.map((e) => (
+                <div key={e.key} className="env-preview-row" title={`{{${e.key}}}`}>
+                  <span className="env-preview-key">{e.key}</span>
+                  <span className="env-preview-val">{String(e.value) || '（空）'}</span>
+                  <span className={`env-preview-src env-preview-src-${e.source}`}>{sourceLabel[e.source]}</span>
+                </div>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <section className="env-vars-card">
+          <div className="env-card-head">
+            <div className="env-card-title">
+              <span className="env-card-ic palette-tint-blue" aria-hidden="true">
+                <JbIcon name="parameters" size={14} />
+              </span>
+              <div className="env-card-copy">
+                <h2>变量列表</h2>
+                <p title={varCount > 0 ? '变量默认启用；悬停变量行可在右侧单独停用。停用后保留配置，但不参与请求变量替换与 .env 导出。' : undefined}>
+                  {varCount === 0
+                    ? '还没有变量，在下方直接输入即可添加'
+                    : `${varCount} 个变量 · ${enabledCount} 个已启用${isGlobal ? ' · 对所有环境生效' : ''}`}
+                </p>
+              </div>
+            </div>
+            <div className="env-file-actions">
+              {onExport && (
+                <button type="button" className="btn-secondary env-file-btn" title="导出为 JSON 文件" onClick={() => onExport(environment)}>
+                  <JbIcon name="export" size={12} /> 导出 JSON
+                </button>
+              )}
+              <button type="button" className="btn-secondary env-file-btn" title="导入 .env 文件，合并到当前环境变量（同名覆盖）" onClick={handleImportDotEnv}>
+                <JbIcon name="import" size={12} /> 导入 .env
+              </button>
+              <button type="button" className="btn-secondary env-file-btn" title="导出当前环境变量为 .env 格式文件" onClick={handleExportDotEnv}>
+                <JbIcon name="download" size={12} /> 导出 .env
+              </button>
+              {!isGlobal && onDelete && (
+                <button type="button" className="btn-secondary env-file-btn env-danger-ghost" title="删除当前环境" onClick={() => onDelete(environment.id)}>
+                  <JbIcon name="trash" size={12} /> 删除环境
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="env-vars">
+            <KeyValueEditor
+              rows={environment.variables}
+              onChange={(nextRows) => onChange({ ...environment, variables: nextRows })}
+              keyPlaceholder="变量名"
+              valuePlaceholder="变量值"
+              columnHeaders
+              enableOnHover
+            />
+          </div>
+        </section>
       </div>
     </div>
   );

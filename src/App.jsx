@@ -3956,6 +3956,8 @@ export default function App() {
 
         onNewEnv={handleNewEnv}
 
+        onDeleteEnv={handleDeleteEnv}
+
         onExportEnvs={handleExportAllEnvs}
 
         onSelectRoute={(id) => { setSelectedRouteId(id); openPageTab('mock'); }}
@@ -4481,8 +4483,9 @@ export default function App() {
 
       </div>
 
-      {/* 右侧上下文工具条：代码/cURL/文档/变量预览 */}
+      {/* 右侧上下文工具条：仅 HTTP 请求页展示（环境快速切换 / 代码 / cURL / 文档 / 变量） */}
 
+      {curTab.kind === 'request' && (
       <UtilBar
 
         isRequestTab={curTab.kind === 'request'}
@@ -4507,7 +4510,12 @@ export default function App() {
 
         onRevealInTree={handleRevealActiveRequest}
 
+        globals={globals}
+
+        onManageEnvs={() => { setCollectionsOpen(false); setActivity('env'); setPanelOpen(true); }}
+
       />
+      )}
 
       </div>
 
