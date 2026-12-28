@@ -46,6 +46,26 @@ export function resolveVars(text, varMap) {
   );
 }
 
+/**
+ * 规范化变量替换后的 URL：
+ *   - 模板已带协议、变量值又带 http(s):// 时保留变量的协议，避免 http://http://host
+ *   - 压缩重复的前导斜杠与主机后的多余斜杠
+ * 例如 http://{{base}}/api + base=http://10.0.0.1 → http://10.0.0.1/api
+ */
+export function normalizeResolvedUrl(url) {
+  const raw = String(url ?? '');
+  const lead = (raw.match(/^\s*/) || [''])[0];
+  let rest = raw.slice(lead.length);
+  let prev = '';
+  while (rest !== prev) {
+    prev = rest;
+    rest = rest.replace(/^[a-zA-Z][\w+.-]*:\/\/(?=https?:\/\/)/i, '');
+  }
+  rest = rest.replace(/^([a-zA-Z][\w+.-]*:)\/{3,}/, '$1//');
+  rest = rest.replace(/^([a-zA-Z][\w+.-]*:\/\/[^/?#]+)\/{2,}/, '$1/');
+  return lead + rest;
+}
+
 /** 对整个请求做变量替换（URL / Params / Headers / Body / GraphQL / 授权），返回新对象 */
 export function resolveRequest(request, varMap) {
   const resolveKv = (rows) => (rows || []).map((r) => ({
@@ -55,7 +75,7 @@ export function resolveRequest(request, varMap) {
   }));
   return {
     ...request,
-    url: resolveVars(request.url, varMap),
+    url: normalizeResolvedUrl(resolveVars(request.url, varMap)),
     params: resolveKv(request.params),
     headers: resolveKv(request.headers),
     body: resolveVars(request.body, varMap),

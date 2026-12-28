@@ -20,8 +20,16 @@ const MAX_REDIRECTS = 10;
 
 /** 没有 scheme 时默认 http://，便于填写 localhost:8080/api 这类地址 */
 function ensureHttpUrl(url) {
-  const s = String(url || '').trim();
+  let s = String(url || '').trim();
   if (!s) return s;
+  // 变量替换后可能出现 http://http://host：保留内层（变量自带）的协议
+  let prev = '';
+  while (s !== prev) {
+    prev = s;
+    s = s.replace(/^[a-zA-Z][\w+.-]*:\/\/(?=https?:\/\/)/i, '');
+  }
+  s = s.replace(/^([a-zA-Z][\w+.-]*:)\/{3,}/, '$1//');
+  s = s.replace(/^([a-zA-Z][\w+.-]*:\/\/[^/?#]+)\/{2,}/, '$1/');
   if (/^[a-zA-Z][\w+.-]*:\/\//.test(s)) return s;
   return 'http://' + s;
 }
@@ -129,7 +137,7 @@ async function sendHttpRequestImpl(payload, signal) {
     for (let hop = 0; hop <= maxRedirects; hop++) {
       if (signal && signal.aborted) throw makeError('请求已取消', 'REQ_CANCELED');
       const hopHeaders = { ...reqHeaders };
-      if (hop > 0) delete hopHeaders['Host'];
+      if (hop > 0) deleteHeader(hopHeaders, 'host');
       // HTTP/2 仅支持 https 直连；http 目标或走代理时自动回退 HTTP/1.1
       const useH2 = httpVersion === 'h2' && curUrl.protocol === 'https:' && !proxy;
       const res = useH2
@@ -159,8 +167,10 @@ async function sendHttpRequestImpl(payload, signal) {
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && curMethod !== 'GET' && curMethod !== 'HEAD')) {
         curMethod = 'GET';
         curBody = null;
-        delete reqHeaders['Content-Type'];
-        delete reqHeaders['Content-Length'];
+        // 头部名大小写不敏感：用户可能写 content-type / content-length
+        deleteHeader(reqHeaders, 'content-type');
+        deleteHeader(reqHeaders, 'content-length');
+        deleteHeader(reqHeaders, 'transfer-encoding');
       }
       if (hop === maxRedirects) throw makeError('重定向次数超过上限 ' + maxRedirects, 'TOO_MANY_REDIRECTS');
     }
@@ -507,6 +517,14 @@ function decompressBody(buffer, encoding) {
 
 function hasHeader(headers, name) {
   return Object.keys(headers).some(k => k.toLowerCase() === name.toLowerCase());
+}
+
+/** 大小写不敏感地删除请求头（重定向改 GET 时清理 body 相关头） */
+function deleteHeader(headers, name) {
+  const target = name.toLowerCase();
+  for (const k of Object.keys(headers)) {
+    if (k.toLowerCase() === target) delete headers[k];
+  }
 }
 
 // ---- 流量埋点包装：所有请求（GUI 单发 / Runner 批量 / skill CLI）的唯一出口 ----

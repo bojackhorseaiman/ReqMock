@@ -16,11 +16,15 @@ function lightEncode(s) {
   return String(s ?? '').replace(/[&=#+%\s]/g, (c) => encodeURIComponent(c === ' ' ? ' ' : c));
 }
 
-/** 拆分 URL 为 base 与 query 字符串（不要求 URL 完整合法） */
+/** 拆分 URL 为 base、query 与 hash（不要求 URL 完整合法；hash 不参与参数解析） */
 export function splitUrl(url) {
-  const idx = (url || '').indexOf('?');
-  if (idx < 0) return { base: url || '', query: '' };
-  return { base: url.slice(0, idx), query: url.slice(idx + 1) };
+  const s = url || '';
+  const hashIdx = s.indexOf('#');
+  const hash = hashIdx >= 0 ? s.slice(hashIdx) : '';
+  const beforeHash = hashIdx >= 0 ? s.slice(0, hashIdx) : s;
+  const idx = beforeHash.indexOf('?');
+  if (idx < 0) return { base: beforeHash, query: '', hash };
+  return { base: beforeHash.slice(0, idx), query: beforeHash.slice(idx + 1), hash };
 }
 
 /** 把 query 字符串解析为键值行 [{key, value, enabled:true}] */
@@ -52,12 +56,12 @@ export function syncParamsFromUrl(url, prevParams) {
  * @param {boolean} encode - 是否使用 encodeURIComponent 全编码（默认 false 使用 lightEncode）
  */
 export function buildUrlFromParams(url, params, encode = false) {
-  const { base } = splitUrl(url);
+  const { base, hash } = splitUrl(url);
   const enc = encode ? (s) => encodeURIComponent(String(s ?? '')) : lightEncode;
   const pairs = (params || [])
     .filter((p) => p.enabled !== false && p.key)
     .map((p) => `${enc(p.key)}=${enc(p.value)}`);
-  return pairs.length ? `${base}?${pairs.join('&')}` : base;
+  return pairs.length ? `${base}?${pairs.join('&')}${hash}` : base + hash;
 }
 
 /** form body 字符串（a=1&b=2）解析为键值行 */

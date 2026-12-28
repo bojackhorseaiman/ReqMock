@@ -112,17 +112,20 @@ export async function executeRequest(reqSnapshot, ctx) {
 
   // 3.5 URL 编码：encodeUrl 默认 true — 对 query 参数值做 encodeURIComponent
   if (finalReq.encodeUrl !== false && finalReq.url) {
-    const qIdx = finalReq.url.indexOf('?');
+    const hashIdx = finalReq.url.indexOf('#');
+    const hash = hashIdx >= 0 ? finalReq.url.slice(hashIdx) : '';
+    const urlNoHash = hashIdx >= 0 ? finalReq.url.slice(0, hashIdx) : finalReq.url;
+    const qIdx = urlNoHash.indexOf('?');
     if (qIdx >= 0) {
-      const base = finalReq.url.slice(0, qIdx);
-      const query = finalReq.url.slice(qIdx + 1);
+      const base = urlNoHash.slice(0, qIdx);
+      const query = urlNoHash.slice(qIdx + 1);
       const safeDecode = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
       const encoded = query.split('&').map((pair) => {
         const eqIdx = pair.indexOf('=');
         if (eqIdx < 0) return encodeURIComponent(safeDecode(pair));
         return encodeURIComponent(safeDecode(pair.slice(0, eqIdx))) + '=' + encodeURIComponent(safeDecode(pair.slice(eqIdx + 1)));
       }).join('&');
-      finalReq = { ...finalReq, url: base + '?' + encoded };
+      finalReq = { ...finalReq, url: base + '?' + encoded + hash };
     }
   }
 
