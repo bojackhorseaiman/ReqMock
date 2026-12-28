@@ -82,7 +82,11 @@ function filterRtEvents(events, filterText, filterType) {
  * - 单条消息悬停复制；关键字命中高亮（含事件名）
  * - 无过滤条件时空态显示 emptyHint（修复此前 SSE 误显「无匹配消息」）
  */
-export function RtTimeline({ events, emptyHint, filterText = '', filterType = 'all' }) {
+export function RtTimeline({
+  events, emptyHint,
+  emptyTitle = '', emptyIcon = 'terminal', emptyTone = 'blue',
+  filterText = '', filterType = 'all'
+}) {
   const listRef = useRef(null);
   const pinnedRef = useRef(true);
   const [pinned, setPinned] = useState(true);
@@ -175,28 +179,69 @@ export function RtTimeline({ events, emptyHint, filterText = '', filterType = 'a
     <div className="rt-timeline-wrap">
       <div className="rt-timeline" ref={listRef} onScroll={handleScroll}>
         {filtered.length === 0 && (
-          <div className="empty-hint">{filtering ? '无匹配消息' : emptyHint}</div>
-        )}
-        {filtered.map((evt, i) => (
-          <motion.div key={i} className={`rt-msg rt-msg-${evt.direction}${evt.type !== 'message' ? ' rt-msg-sys' : ''}`} {...tabIn}>
-            <span className="rt-msg-dir" title={evt.direction === 'out' ? '发送' : evt.direction === 'in' ? '接收' : '状态'}>
-              {evt.direction === 'out' ? '↑' : evt.direction === 'in' ? '↓' : '◦'}
+          <div className="rt-empty">
+            <span className={`rt-empty-ic palette-tint-${filtering ? 'blue' : emptyTone}`} aria-hidden="true">
+              <JbIcon name={filtering ? 'search' : emptyIcon} size={21} />
             </span>
-            <span className="rt-msg-time">{fmtTime(evt.time)}</span>
-            {evt.event && evt.event !== 'message' && <span className="rt-msg-event">{evt.event}</span>}
-            <pre className="rt-msg-data"><HighlightText text={formatRtData(evt.data)} keyword={filterText} /></pre>
-            <button
-              className={`rt-msg-copy${copiedIdx === i ? ' rt-copied' : ''}`}
-              title={copiedIdx === i ? '已复制' : '复制本条内容'}
-              onClick={() => copyMsg(evt, i)}
-            >
-              <JbIcon name={copiedIdx === i ? 'checkmark' : 'copy'} size={11} />
-            </button>
-          </motion.div>
-        ))}
+            <b>{filtering ? '没有匹配的消息' : (emptyTitle || '暂无消息')}</b>
+            <span>{filtering ? '试试更换关键词，或点“重置”查看全部记录。' : emptyHint}</span>
+          </div>
+        )}
+        {filtered.map((evt, i) => {
+          const sys = evt.type !== 'message';
+          const dir = evt.direction === 'out' ? 'out' : evt.direction === 'in' ? 'in' : 'sys';
+          const arrow = dir === 'out' ? '↑' : dir === 'in' ? '↓' : '◦';
+          const dirLabel = dir === 'out' ? '发送' : dir === 'in' ? '接收' : '系统';
+          const copied = copiedIdx === i;
+          const copyTitle = copied ? '已复制' : '复制本条内容';
+
+          if (sys) {
+            return (
+              <motion.div key={i} className="rt-msg rt-msg-sys" {...tabIn}>
+                <span className="rt-sys-mark" aria-hidden="true" />
+                <span className="rt-msg-time">{fmtTime(evt.time)}</span>
+                <span className="rt-msg-sys-text">
+                  <HighlightText text={formatRtData(evt.data)} keyword={filterText} />
+                </span>
+                <button
+                  type="button"
+                  className={`rt-msg-copy${copied ? ' rt-copied' : ''}`}
+                  title={copyTitle}
+                  aria-label={copyTitle}
+                  onClick={() => copyMsg(evt, i)}
+                >
+                  <JbIcon name={copied ? 'checkmark' : 'copy'} size={11} />
+                </button>
+              </motion.div>
+            );
+          }
+
+          return (
+            <motion.div key={i} className={`rt-msg rt-msg-${dir}`} {...tabIn}>
+              <div className="rt-msg-meta">
+                <span className={`rt-msg-dir rt-msg-dir-${dir}`} aria-label={dirLabel}>{arrow}</span>
+                <span className="rt-msg-dir-label">{dirLabel}</span>
+                <span className="rt-msg-time">{fmtTime(evt.time)}</span>
+                {evt.event && evt.event !== 'message' && <span className="rt-msg-event">{evt.event}</span>}
+                {evt.binary && <span className="rt-msg-flag">BINARY{evt.size != null ? ` · ${evt.size} B` : ''}</span>}
+                <span className="flex-spacer" />
+                <button
+                  type="button"
+                  className={`rt-msg-copy${copied ? ' rt-copied' : ''}`}
+                  title={copyTitle}
+                  aria-label={copyTitle}
+                  onClick={() => copyMsg(evt, i)}
+                >
+                  <JbIcon name={copied ? 'checkmark' : 'copy'} size={11} />
+                </button>
+              </div>
+              <pre className="rt-msg-data"><HighlightText text={formatRtData(evt.data)} keyword={filterText} /></pre>
+            </motion.div>
+          );
+        })}
       </div>
       {!pinned && (
-        <button className="rt-jump" onClick={jumpToBottom}>
+        <button type="button" className="rt-jump" onClick={jumpToBottom}>
           ↓ 回到底部{pending > 0 ? ` · ${pending} 条新消息` : ''}
         </button>
       )}
@@ -205,17 +250,35 @@ export function RtTimeline({ events, emptyHint, filterText = '', filterType = 'a
 }
 
 /** 时间线工具行：计数 + 上限提示 + 重置/导出/清空 */
-function RtEventHead({ title, count, onReset, onExport, onClear, showReset }) {
+function RtEventHead({ title, count, onReset, onExport, onClear, showReset, icon = 'terminal', hint = '', tone = 'blue' }) {
   return (
-    <div className="rt-timeline-head">
-      <span className="script-title">{title}（{count}）</span>
-      {count >= RT_MAX_EVENTS && (
-        <span className="rt-cap-hint" title={`消息超过 ${RT_MAX_EVENTS} 条后自动丢弃最旧消息`}>仅保留最近 {RT_MAX_EVENTS} 条</span>
-      )}
-      <span className="flex-spacer" />
-      {showReset && <button className="btn-text" onClick={onReset}>重置</button>}
-      <button className="btn-text" onClick={onExport} title="导出全部消息为文本文件">导出</button>
-      <button className="btn-text" onClick={onClear}>清空</button>
+    <div className="rt-stream-head">
+      <div className="rt-stream-heading">
+        <span className={`rt-head-ic palette-tint-${tone}`} aria-hidden="true"><JbIcon name={icon} size={15} /></span>
+        <div className="rt-head-copy">
+          <div className="rt-head-title-row">
+            <b>{title}</b>
+            <span className="rt-count-pill">{count}</span>
+            {count >= RT_MAX_EVENTS && (
+              <span className="rt-cap-hint" title={`消息超过 ${RT_MAX_EVENTS} 条后自动丢弃最旧消息`}>仅保留最近 {RT_MAX_EVENTS} 条</span>
+            )}
+          </div>
+          {hint && <span className="rt-head-hint">{hint}</span>}
+        </div>
+      </div>
+      <div className="rt-head-actions">
+        {showReset && (
+          <button type="button" className="rt-head-btn rt-head-btn-accent" onClick={onReset} title="清除搜索与类型筛选">
+            <JbIcon name="close" size={11} /> 重置
+          </button>
+        )}
+        <button type="button" className="rt-head-btn" onClick={onExport} disabled={!count} title="导出全部消息为文本文件">
+          <JbIcon name="download" size={12} /> 导出
+        </button>
+        <button type="button" className="rt-head-btn" onClick={onClear} disabled={!count} title="清空当前记录">
+          <JbIcon name="trash" size={12} /> 清空
+        </button>
+      </div>
     </div>
   );
 }
@@ -223,21 +286,40 @@ function RtEventHead({ title, count, onReset, onExport, onClear, showReset }) {
 /** 搜索 + 方向/类型过滤按钮组（选项由各面板传入） */
 function RtSearchBar({ filterText, setFilterText, filterType, setFilterType, options }) {
   return (
-    <div className="ws-search-bar body-search-bar">
-      <input
-        className="body-search-input"
-        placeholder="搜索消息内容…"
-        value={filterText}
-        onChange={(e) => setFilterText(e.target.value)}
-        spellCheck={false}
-      />
-      {options.map((o) => (
-        <button
-          key={o.value}
-          className={`search-toggle ${filterType === o.value ? 'on' : ''}`}
-          onClick={() => setFilterType(o.value)}
-        >{o.label}</button>
-      ))}
+    <div className="rt-filter-bar">
+      <label className="rt-search-box">
+        <JbIcon name="search" size={13} />
+        <input
+          className="rt-search-input"
+          placeholder="搜索内容或事件名…"
+          aria-label="搜索消息内容或事件名"
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+          spellCheck={false}
+        />
+        {filterText && (
+          <button
+            type="button"
+            className="rt-search-clear"
+            title="清空搜索"
+            aria-label="清空搜索"
+            onClick={() => setFilterText('')}
+          >
+            <JbIcon name="close" size={11} />
+          </button>
+        )}
+      </label>
+      <div className="rt-filter-pills" role="group" aria-label="筛选消息类型">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            className={`rt-filter-pill${filterType === o.value ? ' on' : ''}`}
+            aria-pressed={filterType === o.value}
+            onClick={() => setFilterType(o.value)}
+          >{o.label}</button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -280,15 +362,17 @@ function useRtStatus(state) {
 
 /** URL 栏公共部分：状态点 + 时长 + 连接/断开按钮 */
 function RtStatusDot({ status, duration }) {
-  const cls = status === 'connected' ? 'rt-on'
-    : status === 'connecting' ? 'rt-connecting'
-    : status === 'error' ? 'rt-err' : '';
-  const tip = { connected: '已连接', connecting: '连接中', error: '连接异常', idle: '未连接', disconnected: '已断开' }[status] || '未连接';
+  const key = status || 'idle';
+  const cls = key === 'connected' ? 'rt-on'
+    : key === 'connecting' ? 'rt-connecting'
+    : key === 'error' ? 'rt-err' : '';
+  const label = { connected: '已连接', connecting: '连接中', error: '连接异常', idle: '未连接', disconnected: '已断开' }[key] || '未连接';
   return (
-    <>
-      <span className={`rt-status-dot ${cls}`} title={tip} />
+    <span className={`rt-status-pill rt-status-${key}`} title={label} role="status" aria-live="polite">
+      <span className={`rt-status-dot ${cls}`} aria-hidden="true" />
+      <span className="rt-status-label">{label}</span>
       {duration && <span className="rt-duration" title="已连接时长">{duration}</span>}
-    </>
+    </span>
   );
 }
 
@@ -359,60 +443,102 @@ export default function WsPanel({ tabId, config, state, varNames = [], varMap = 
 
   return (
     <div className="rt-panel">
-      <div className="request-bar">
-        <RtStatusDot status={status} duration={duration} />
-        <input
-          className="rt-name-input"
-          value={config.name || ''}
-          placeholder="连接名称"
-          onChange={(e) => set({ name: e.target.value })}
-          spellCheck={false}
-        />
-        <VarInput
-          className="url-input"
-          placeholder="ws://localhost:8080/socket 或 wss://…（支持 {{变量}}）"
-          value={config.url || ''}
-          varNames={varNames}
-          varMap={varMap}
-          highlight
-          onChange={(url) => set({ url })}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !connected && !connecting) handleConnect(); }}
-        />
-        {connected ? (
-          <button className="btn-primary btn-cancel" onClick={() => window.api.wsClose(tabId)}>断开</button>
-        ) : (
-          <button className={`btn-primary${connecting ? ' btn-connecting' : ''}`} disabled={connecting} onClick={handleConnect}>
-            {connecting ? '连接中…' : '连接'}
-          </button>
-        )}
-      </div>
-
-      <div className="rt-body">
-        <div className="rt-side">
-          <div className="script-title">握手 Headers（支持 {'{{变量}}'}，连接时生效）</div>
-          <KeyValueEditor
-            rows={config.headers || []}
-            onChange={(rows) => set({ headers: rows })}
-            keyPlaceholder="Header 名"
-            valuePlaceholder="Header 值"
-            varNames={varNames}
-            varMap={varMap}
-          />
-          <div className="rt-opt-row">
-            <div className="script-title" title="Sec-WebSocket-Protocol，逗号分隔，连接时生效">子协议（逗号分隔，连接时生效）</div>
+      <section className="rt-hero">
+        <div className="rt-hero-head">
+          <span className="rt-kind-tile palette-tint-blue" aria-hidden="true"><JbIcon name="link" size={18} /></span>
+          <div className="rt-hero-ident">
+            <div className="rt-hero-eyebrow">WebSocket <span>实时双向连接</span></div>
             <input
-              className="rt-opt-input"
-              value={config.protocols || ''}
-              placeholder="如 chat, realtime"
-              onChange={(e) => set({ protocols: e.target.value })}
+              className="rt-name-input"
+              value={config.name || ''}
+              placeholder="连接名称"
+              aria-label="连接名称"
+              onChange={(e) => set({ name: e.target.value })}
               spellCheck={false}
             />
           </div>
+          <RtStatusDot status={status} duration={duration} />
         </div>
-        <div className="rt-main">
+        <div className="rt-conn-row">
+          <div className="rt-url-box">
+            <span className="rt-url-ic" aria-hidden="true"><JbIcon name="link" size={13} /></span>
+            <VarInput
+              className="url-input rt-url-input"
+              placeholder="ws://localhost:8080/socket 或 wss://…（支持 {{变量}}）"
+              value={config.url || ''}
+              varNames={varNames}
+              varMap={varMap}
+              highlight
+              onChange={(url) => set({ url })}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !connected && !connecting) handleConnect(); }}
+            />
+          </div>
+          {connected ? (
+            <button type="button" className="btn-primary btn-cancel rt-connect-btn" onClick={() => window.api.wsClose(tabId)}>
+              <JbIcon name="stop" size={12} /> 断开
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`btn-primary rt-connect-btn${connecting ? ' btn-connecting' : ''}`}
+              disabled={connecting}
+              onClick={handleConnect}
+            >
+              <JbIcon name={connecting ? 'time' : 'play'} size={12} /> {connecting ? '连接中…' : '连接'}
+            </button>
+          )}
+        </div>
+      </section>
+
+      <div className="rt-workspace">
+        <aside className="rt-config-card" aria-label="连接配置">
+          <header className="rt-card-head">
+            <span className="rt-card-ic palette-tint-blue" aria-hidden="true"><JbIcon name="parameters" size={14} /></span>
+            <div className="rt-card-head-copy">
+              <b>连接配置</b>
+              <span>握手与协议参数</span>
+            </div>
+          </header>
+          <div className="rt-config-body">
+            <section className="rt-config-block">
+              <div className="rt-block-head">
+                <b>握手 Headers</b>
+                <span>连接时生效 · 支持 {'{{变量}}'}</span>
+              </div>
+              <KeyValueEditor
+                rows={config.headers || []}
+                onChange={(rows) => set({ headers: rows })}
+                keyPlaceholder="Header 名"
+                valuePlaceholder="Header 值"
+                varNames={varNames}
+                varMap={varMap}
+              />
+            </section>
+            <section className="rt-config-block">
+              <div className="rt-block-head">
+                <b>子协议</b>
+                <span>Sec-WebSocket-Protocol</span>
+              </div>
+              <input
+                className="rt-opt-input"
+                value={config.protocols || ''}
+                placeholder="如 chat, realtime"
+                aria-label="子协议"
+                onChange={(e) => set({ protocols: e.target.value })}
+                spellCheck={false}
+              />
+              <div className="rt-opt-hint">逗号分隔，多个子协议会在握手时一并提交。</div>
+            </section>
+          </div>
+        </aside>
+
+        <section className="rt-stream-card" aria-label="消息流">
           <RtEventHead
             title="消息"
             count={events.length}
+            hint="发送与接收的实时记录"
+            icon="terminal"
+            tone="blue"
             showReset={!!filterText || filterType !== 'all'}
             onReset={() => { setFilterText(''); setFilterType('all'); }}
             onExport={() => exportRtEvents('ws-messages', tabId, events, onToast)}
@@ -427,20 +553,40 @@ export default function WsPanel({ tabId, config, state, varNames = [], varMap = 
               { value: 'received', label: '↓ 接收' }
             ]}
           />
-          <RtTimeline events={events} emptyHint="尚无消息，连接后开始记录收发内容" filterText={filterText} filterType={filterType} />
-          <div className="rt-send">
+          <RtTimeline
+            events={events}
+            emptyTitle="等待收发消息"
+            emptyHint="连接后在底部输入内容发送，这里会按时间记录收发消息。"
+            emptyIcon="terminal"
+            emptyTone="blue"
+            filterText={filterText}
+            filterType={filterType}
+          />
+          <div className={`rt-composer${connected ? '' : ' is-offline'}`}>
             <textarea
               className="rt-send-input"
-              placeholder={'发送内容（文本 / JSON），Ctrl+Enter 发送，空内容时 ↑ 召回发送历史'}
+              placeholder={connected ? '输入要发送的文本或 JSON…' : '连接成功后可发送消息'}
               value={draft}
               onChange={(e) => { setDraft(e.target.value); histIdxRef.current = -1; }}
               onKeyDown={handleDraftKey}
               disabled={!connected}
               spellCheck={false}
+              aria-label="发送消息内容"
             />
-            <button className="btn-primary" disabled={!connected || !draft} onClick={handleSend}>发送</button>
+            <div className="rt-composer-foot">
+              <span className="rt-composer-hint">
+                {connected ? (
+                  <>
+                    <kbd>Ctrl</kbd> + <kbd>Enter</kbd> 发送 <span className="rt-hint-sep">·</span> <kbd>↑</kbd> 召回历史
+                  </>
+                ) : '连接成功后可发送消息'}
+              </span>
+              <button type="button" className="btn-primary rt-send-btn" disabled={!connected || !draft} onClick={handleSend}>
+                <JbIcon name="play" size={12} /> 发送
+              </button>
+            </div>
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );
