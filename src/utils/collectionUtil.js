@@ -116,6 +116,89 @@ export function removeRequestById(collections, reqId) {
   return collections.map(walk);
 }
 
+/** 查找请求的父节点 id、原下标与请求对象（供删除后原位撤销） */
+export function findRequestLocation(collections, reqId) {
+  let found = null;
+  const walk = (node) => {
+    const idx = (node.requests || []).findIndex((r) => r.id === reqId);
+    if (idx >= 0) {
+      found = { parentId: node.id, index: idx, request: node.requests[idx] };
+      return;
+    }
+    for (const f of node.folders || []) {
+      walk(f);
+      if (found) return;
+    }
+  };
+  for (const c of collections || []) {
+    walk(c);
+    if (found) break;
+  }
+  return found;
+}
+
+/** 撤销删除请求：优先放回原父节点与原位置；父节点已不存在时落入首个集合根目录 */
+export function restoreRequest(collections, location) {
+  if (!location || !location.request) return collections;
+  const request = location.request;
+  if (findRequestById(collections, request.id)) return collections;
+  let inserted = false;
+  const walk = (node) => {
+    if (node.id === location.parentId) {
+      inserted = true;
+      const requests = [...(node.requests || [])];
+      requests.splice(Math.min(location.index || 0, requests.length), 0, request);
+      return { ...node, requests };
+    }
+    return { ...node, folders: (node.folders || []).map(walk) };
+  };
+  const next = (collections || []).map(walk);
+  if (inserted) return next;
+  if (!next.length) return next;
+  return [{ ...next[0], requests: [...(next[0].requests || []), request] }, ...next.slice(1)];
+}
+
+/** 查找文件夹的父节点 id、原下标与节点对象（供删除后原位撤销） */
+export function findFolderLocation(collections, folderId) {
+  let found = null;
+  const walk = (node) => {
+    if (found) return;
+    const folders = node.folders || [];
+    const idx = folders.findIndex((f) => f.id === folderId);
+    if (idx >= 0) {
+      found = { parentId: node.id, index: idx, folder: folders[idx] };
+      return;
+    }
+    for (const f of folders) walk(f);
+  };
+  for (const c of collections || []) {
+    walk(c);
+    if (found) break;
+  }
+  return found;
+}
+
+/** 撤销删除文件夹：优先放回原父节点与原位置；父节点已不存在时落入首个集合根目录 */
+export function restoreFolder(collections, location) {
+  if (!location || !location.folder) return collections;
+  const folder = location.folder;
+  if (findNode(collections, folder.id)) return collections;
+  let inserted = false;
+  const walk = (node) => {
+    if (node.id === location.parentId) {
+      inserted = true;
+      const folders = [...(node.folders || [])];
+      folders.splice(Math.min(location.index || 0, folders.length), 0, folder);
+      return { ...node, folders };
+    }
+    return { ...node, folders: (node.folders || []).map(walk) };
+  };
+  const next = (collections || []).map(walk);
+  if (inserted) return next;
+  if (!next.length) return next;
+  return [{ ...next[0], folders: [...(next[0].folders || []), folder] }, ...next.slice(1)];
+}
+
 /** 收集节点下（含子文件夹）所有请求数量 */
 export function countRequests(node) {
   return (node.requests || []).length +

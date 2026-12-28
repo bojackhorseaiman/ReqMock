@@ -62,7 +62,7 @@ import {
   updateNode, removeNode, findNode, findOwnerCollection,
 
   upsertRequestById, removeRequestById, findRequestPath, findRequestById, moveRequest,
-  findRequestAncestorIds,
+  findRequestAncestorIds, findRequestLocation, restoreRequest, findFolderLocation, restoreFolder,
 
   exportCollection, exportWorkspace, exportEnvironment, exportEnvironments, parseImport, nameFromUrl
 
@@ -338,6 +338,8 @@ export default function App() {
   const [selectedRouteId, setSelectedRouteId] = useState(null);
 
   const [toast, setToast] = useState(null);
+
+  const toastTimerRef = useRef(null);
 
   const [notices, setNotices] = useState([]); // 通知中心消息列表（会话级）
 
@@ -787,15 +789,41 @@ export default function App() {
 
   /** 底部弹出 toast（同时记入通知中心），type 决定左侧色条与图标：info | success | error | warn */
 
-  const showToast = useCallback((text, type = 'info') => {
+  const showToast = useCallback((text, type = 'info', options = {}) => {
 
-    setToast({ text, type });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
 
-    setTimeout(() => setToast(null), 2500);
+    const actionLabel = options.actionLabel || '';
+
+    const onAction = typeof options.onAction === 'function' ? options.onAction : null;
+
+    const duration = options.duration ?? (onAction ? 7000 : 2500);
+
+    setToast({ text, type, actionLabel, onAction });
+
+    toastTimerRef.current = setTimeout(() => {
+
+      toastTimerRef.current = null;
+
+      setToast(null);
+
+    }, duration);
 
     pushNotice(text, type);
 
   }, [pushNotice]);
+
+  const runToastAction = useCallback(() => {
+
+    if (toastTimerRef.current) { clearTimeout(toastTimerRef.current); toastTimerRef.current = null; }
+
+    const action = toast && toast.onAction;
+
+    setToast(null);
+
+    if (action) action();
+
+  }, [toast]);
 
 
 
@@ -1203,21 +1231,39 @@ export default function App() {
 
   const handleDeleteEnv = (envId) => {
 
+    const idx = environments.findIndex((e) => e.id === envId);
+    const env = idx >= 0 ? environments[idx] : null;
+    if (!env) return;
+    const wasActive = activeEnvId === envId;
     setConfirm({
 
-      title: '删除环境', message: '确定删除该环境？其中的变量将一并删除。', danger: true,
+      title: '删除环境', message: '确定删除该环境？其中的变量将一并删除，删除后可在提示条中撤销。', danger: true,
 
       onConfirm: () => {
 
         setEnvironments((prev) => prev.filter((e) => e.id !== envId));
 
-        if (activeEnvId === envId) setActiveEnvId(null);
+        if (wasActive) setActiveEnvId(null);
 
         // 同步关闭对应的环境标签页
 
         const envTab = tabs.find((t) => t.kind === 'env' && t.envId === envId);
 
         if (envTab) handleCloseTab(envTab.id);
+
+        showToast(`已删除环境「${env.name}」`, 'info', {
+          actionLabel: '撤销',
+          onAction: () => {
+            setEnvironments((prev) => {
+              if (prev.some((e) => e.id === env.id)) return prev;
+              const next = [...prev];
+              next.splice(Math.min(idx, next.length), 0, env);
+              return next;
+            });
+            if (wasActive) setActiveEnvId(envId);
+            showToast('已恢复环境', 'success');
+          }
+        });
 
       }
 
@@ -1821,7 +1867,22 @@ export default function App() {
 
   const handleDeleteHistoryItem = (id) => {
 
+    const idx = history.findIndex((h) => h.id === id);
+    const item = idx >= 0 ? history[idx] : null;
+    if (!item) return;
     setHistory((prev) => prev.filter((h) => h.id !== id));
+    showToast('已删除一条历史记录', 'info', {
+      actionLabel: '撤销',
+      onAction: () => {
+        setHistory((prev) => {
+          if (prev.some((h) => h.id === id)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(idx, next.length), 0, item);
+          return next;
+        });
+        showToast('已恢复历史记录', 'success');
+      }
+    });
 
   };
 
@@ -1829,11 +1890,26 @@ export default function App() {
 
   const handleClearHistory = () => {
 
+    const snapshot = history;
+    if (!snapshot.length) return;
     setConfirm({
 
-      title: '清空历史', message: '确定清空全部请求历史？此操作不可撤销。', danger: true,
+      title: '清空历史', message: `确定清空全部 ${snapshot.length} 条历史？清空后可在提示条中撤销。`, danger: true,
 
-      onConfirm: () => setHistory([])
+      onConfirm: () => {
+        setHistory([]);
+        showToast(`已清空 ${snapshot.length} 条历史`, 'info', {
+          actionLabel: '撤销',
+          onAction: () => {
+            setHistory((prev) => {
+              if (!prev.length) return snapshot;
+              const ids = new Set(prev.map((h) => h.id));
+              return [...prev, ...snapshot.filter((h) => !ids.has(h.id))];
+            });
+            showToast('已恢复历史记录', 'success');
+          }
+        });
+      }
 
     });
 
@@ -2592,11 +2668,22 @@ export default function App() {
 
   const handleDeleteFolder = (folderId) => {
 
+    const location = findFolderLocation(collections, folderId);
+    if (!location) return;
     setConfirm({
 
-      title: '删除文件夹', message: '确定删除该文件夹及其中所有请求？', danger: true,
+      title: '删除文件夹', message: '确定删除该文件夹及其中所有请求？删除后可在提示条中撤销。', danger: true,
 
-      onConfirm: () => setCollections((prev) => removeNode(prev, folderId))
+      onConfirm: () => {
+        setCollections((prev) => removeNode(prev, folderId));
+        showToast(`已删除文件夹「${location.folder.name}」`, 'info', {
+          actionLabel: '撤销',
+          onAction: () => {
+            setCollections((prev) => restoreFolder(prev, location));
+            showToast('已恢复文件夹', 'success');
+          }
+        });
+      }
 
     });
 
@@ -2606,11 +2693,28 @@ export default function App() {
 
   const handleDeleteCollection = (colId) => {
 
+    const idx = collections.findIndex((c) => c.id === colId);
+    const collection = idx >= 0 ? collections[idx] : null;
+    if (!collection) return;
     setConfirm({
 
-      title: '删除集合', message: '确定删除该集合及其中所有请求？', danger: true,
+      title: '删除集合', message: '确定删除该集合及其中所有请求？删除后可在提示条中撤销。', danger: true,
 
-      onConfirm: () => setCollections((prev) => prev.filter((c) => c.id !== colId))
+      onConfirm: () => {
+        setCollections((prev) => prev.filter((c) => c.id !== colId));
+        showToast(`已删除集合「${collection.name}」`, 'info', {
+          actionLabel: '撤销',
+          onAction: () => {
+            setCollections((prev) => {
+              if (prev.some((c) => c.id === collection.id)) return prev;
+              const next = [...prev];
+              next.splice(Math.min(idx, next.length), 0, collection);
+              return next;
+            });
+            showToast('已恢复集合', 'success');
+          }
+        });
+      }
 
     });
 
@@ -2620,11 +2724,23 @@ export default function App() {
 
   const handleDeleteRequest = (reqId) => {
 
+    const location = findRequestLocation(collections, reqId);
+    if (!location) return;
+    const requestName = reqDisplayName(location.request);
     setConfirm({
 
-      title: '删除请求', message: '确定删除该请求？此操作不可撤销。', danger: true,
+      title: '删除请求', message: '确定删除该请求？删除后可在提示条中撤销。', danger: true,
 
-      onConfirm: () => setCollections((prev) => removeRequestById(prev, reqId))
+      onConfirm: () => {
+        setCollections((prev) => removeRequestById(prev, reqId));
+        showToast(`已删除请求「${requestName}」`, 'info', {
+          actionLabel: '撤销',
+          onAction: () => {
+            setCollections((prev) => restoreRequest(prev, location));
+            showToast('已恢复请求', 'success');
+          }
+        });
+      }
 
     });
 
@@ -3146,19 +3262,37 @@ export default function App() {
 
   const handleDeleteRoute = (routeId) => {
 
+    const idx = (mock.routes || []).findIndex((r) => r.id === routeId);
+    const route = idx >= 0 ? mock.routes[idx] : null;
+    if (!route) return;
+    const wasSelected = selectedRouteId === routeId;
     setConfirm({
 
-      title: '删除 Mock 路由', message: '确定删除该 Mock 路由？其中的条件规则将一并删除。', danger: true,
+      title: '删除 Mock 路由', message: '确定删除该 Mock 路由？其中的条件规则将一并删除，删除后可在提示条中撤销。', danger: true,
 
       onConfirm: () => {
 
         setMock((prev) => ({ ...prev, routes: prev.routes.filter((r) => r.id !== routeId) }));
 
-        if (selectedRouteId === routeId) {
+        if (wasSelected) {
 
           setSelectedRouteId(null);
 
         }
+
+        showToast(`已删除 Mock 路由「${route.name || route.path}」`, 'info', {
+          actionLabel: '撤销',
+          onAction: () => {
+            setMock((prev) => {
+              if (prev.routes.some((r) => r.id === route.id)) return prev;
+              const routes = [...prev.routes];
+              routes.splice(Math.min(idx, routes.length), 0, route);
+              return { ...prev, routes };
+            });
+            if (wasSelected) setSelectedRouteId(routeId);
+            showToast('已恢复 Mock 路由', 'success');
+          }
+        });
 
       }
 
@@ -4854,11 +4988,19 @@ export default function App() {
 
             {toast.text}
 
+            {toast.actionLabel && toast.onAction && (
+
+              <button type="button" className="toast-action" onClick={runToastAction}>{toast.actionLabel}</button>
+
+            )}
+
           </motion.div>
 
         )}
 
       </AnimatePresence>
+
+      <MenuKeyboardController />
 
 
 
