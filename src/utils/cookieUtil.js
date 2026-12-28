@@ -3,6 +3,18 @@
  * jar 结构：[{ name, value, domain, path, expires, secure, hostOnly, createdAt }]
  */
 
+function isIpHost(host) {
+  return host.includes(':') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
+}
+
+/** Domain 属性必须域匹配请求主机；IP 主机必须完全相等，单段域名不能作为公共后缀 */
+function domainMatchesHost(host, domain) {
+  if (!host || !domain) return false;
+  if (host === domain) return true;
+  if (isIpHost(host)) return false;
+  return domain.includes('.') && host.endsWith('.' + domain);
+}
+
 /** 解析单条 Set-Cookie 原始串（结合请求 URL 补全域名/路径） */
 export function parseSetCookie(raw, requestUrl) {
   if (!raw) return null;
@@ -14,7 +26,7 @@ export function parseSetCookie(raw, requestUrl) {
   let defaultPath = '/';
   try {
     const u = new URL(requestUrl);
-    host = u.hostname;
+    host = u.hostname.toLowerCase();
     defaultPath = u.pathname.replace(/\/[^/]*$/, '') || '/';
   } catch (e) { /* 无 URL 时域名留空 */ }
 
@@ -36,7 +48,10 @@ export function parseSetCookie(raw, requestUrl) {
     const key = (eq < 0 ? seg : seg.slice(0, eq)).toLowerCase();
     const val = eq < 0 ? '' : seg.slice(eq + 1).trim();
     if (key === 'domain' && val) {
-      cookie.domain = val.replace(/^\./, '');
+      const domain = val.trim().toLowerCase().replace(/^\.+/, '');
+      // 无法域匹配/可能跨站写入的 Domain 属性：忽略整条 Cookie（RFC 6265）
+      if (!domain || (host && !domainMatchesHost(host, domain))) return null;
+      cookie.domain = domain;
       cookie.hostOnly = false;
     } else if (key === 'path' && val) {
       cookie.path = val;
