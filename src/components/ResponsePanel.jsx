@@ -93,7 +93,7 @@ function SendingTimer() {
  * 失败时展示诊断视图：错误解释 + 排查建议 + 实际发送的请求 + 重试/复制 cURL 等快捷动作
  */
 export default function ResponsePanel({
-  response, requestId, sending, scriptResult, onResponseToMock, onToast,
+  response, requestId, request, environmentName = '', sending, scriptResult, onResponseToMock, onToast,
   layout, onToggleLayout, focused, onToggleFocus, historyList = [], onSelectHistory,
   onRetry, onRetryNoSsl, onOpenConsole,
   onSaveExample, onSaveBody, onExtractVariable, onInsertAssertion,
@@ -108,6 +108,8 @@ export default function ResponsePanel({
   const [regexOn, setRegexOn] = useState(false);
   const [hitIdx, setHitIdx] = useState(0);
   const [wrapOn, setWrapOn] = useState(true); // 正文自动换行开关
+  const [showFullBody, setShowFullBody] = useState(false); // 加载所有内容
+  const [loadingFull, setLoadingFull] = useState(false);
 
   // 切换请求时清除搜索状态
   const prevRequestIdRef = useRef(requestId);
@@ -135,8 +137,6 @@ export default function ResponsePanel({
   }
 
   const [decodeTip, setDecodeTip] = useState(null); // { kind, text, x, y }
-  const [showFullBody, setShowFullBody] = useState(false); // 加载所有内容
-  const [loadingFull, setLoadingFull] = useState(false);
   const handleLoadFull = () => {
     setLoadingFull(true);
     // 延迟一帧让 loading 状态先渲染，再加载大内容
@@ -438,6 +438,13 @@ export default function ResponsePanel({
     </span>
   ) : null;
 
+  const pendingReq = request || {};
+  const pendingMethod = String(pendingReq.method || 'GET').toUpperCase();
+  const pendingUrl = pendingReq.url || '';
+  const pendingParamCount = (pendingReq.params || []).filter((p) => p.enabled !== false && p.key).length;
+  const pendingHeaderCount = (pendingReq.headers || []).filter((h) => h.enabled !== false && h.key).length;
+  const pendingHasScript = !!((pendingReq.preScript || '').trim() || (pendingReq.postScript || '').trim());
+
   if (sending) {
     return (
       <div className="response-panel">
@@ -462,14 +469,36 @@ export default function ResponsePanel({
       <div className="response-panel">
         <div className="response-corner">{cornerActions}</div>
         <div className="response-placeholder">
-          <div className="empty-hero">
-            <span className="empty-hero-icon" aria-hidden="true"><JbIcon name="play" size={22} /></span>
-            <div className="empty-hero-title">发送请求查看响应</div>
-            <div className="empty-hero-subtitle">编辑左侧请求参数后点击发送，响应结果将在此展示</div>
-            <div className="empty-hero-keys">
-              <span className="kbd-chip"><JbIcon name="play" size={11} /> Shift + F10</span> 发送请求
-              <span className="kbd-chip">Ctrl + Enter</span> 发送
-              <span className="kbd-chip">Ctrl + F</span> 体内搜索
+          <div className="empty-hero empty-hero-spot">
+            <div className="empty-hero-top">
+              <span className="empty-hero-icon" aria-hidden="true"><JbIcon name="play" size={20} /></span>
+              <div className="empty-hero-copy">
+                <div className="empty-hero-eyebrow">准备发送</div>
+                <div className="empty-hero-title">{pendingUrl ? '一切就绪，发送看看结果' : '先填写请求地址'}</div>
+                <div className="empty-hero-subtitle">
+                  {pendingUrl ? '响应体、响应头、耗时与断言结果会按需展开在这里。' : '在左侧 URL 栏输入地址，或粘贴一条 cURL 开始。'}
+                </div>
+              </div>
+            </div>
+            {pendingUrl && (
+              <div className="empty-request-preview">
+                <span className={`palette-method method method-${pendingMethod}`}>{pendingMethod}</span>
+                <span className="empty-request-url" title={pendingUrl}>{pendingUrl}</span>
+              </div>
+            )}
+            <div className="empty-context-chips">
+              <span className={`empty-context-chip${environmentName ? ' is-on' : ''}`}>
+                <i className="empty-context-dot" />{environmentName || '未选择环境'}
+              </span>
+              {pendingParamCount > 0 && <span className="empty-context-chip">{pendingParamCount} 个启用参数</span>}
+              {pendingHeaderCount > 0 && <span className="empty-context-chip">{pendingHeaderCount} 个请求头</span>}
+              {pendingHasScript && <span className="empty-context-chip">已配置脚本</span>}
+            </div>
+            <div className="empty-hero-actions">
+              <button type="button" className="btn-primary empty-send-btn" disabled={!pendingUrl} onClick={onRetry}>
+                <JbIcon name="play" size={12} /> 发送请求 <kbd>Shift F10</kbd>
+              </button>
+              <span className="empty-secondary-hint"><kbd>Ctrl Enter</kbd> 也可以发送</span>
             </div>
             {historyList.length > 0 && (
               <div className="empty-hero-history">
@@ -492,6 +521,10 @@ export default function ResponsePanel({
                 </div>
               </div>
             )}
+            <div className="empty-hero-keys">
+              <span><span className="kbd-chip">Ctrl F</span> 体内搜索</span>
+              <span><span className="kbd-chip">Ctrl K</span> 快速操作</span>
+            </div>
             </div>
           </div>
         </div>
@@ -539,6 +572,16 @@ export default function ResponsePanel({
         ? (explorerLeaf ? explorerLeaf.text : (explorerJsonText || JSON.stringify(explorer.node, null, 2)))
         : (PRETTY_VIEWS.includes(view) ? prettyBody : response.body));
       onToast && onToast(showRootView ? `已复制 ${explorerLeaf ? explorerLeaf.path : explorer.path}` : '已复制响应体');
+    } catch (e) {
+      onToast && onToast('复制失败：' + e.message);
+    }
+  };
+
+  /** 复制单条响应头 / Cookie 的值 */
+  const copyHeaderValue = async (name, value) => {
+    try {
+      await navigator.clipboard.writeText(String(value ?? ''));
+      onToast && onToast(`已复制 ${name} 的值`);
     } catch (e) {
       onToast && onToast('复制失败：' + e.message);
     }
@@ -618,28 +661,51 @@ export default function ResponsePanel({
 
   return (
     <div className="response-panel">
-      <div className="response-status">
-        <span className={`status-tag ${statusClass}`}>{response.status} {response.statusText}</span>
-        <span className="meta">HTTP/{response.httpVersion || '1.1'}</span>
-        <span className="meta">{response.timeMs} ms</span>
-        <span className="meta">{formatSize(response.sizeBytes)}</span>
-        {response.fromHistory && <span className="meta" title="此为历史记录中保存的响应快照">📜 历史快照 {response.historyTime || ''}</span>}
+      <div className="response-status resp-summary">
+        <span className={`status-tag resp-status-tag ${statusClass}`}>
+          <i className="resp-status-dot" aria-hidden="true" />
+          {response.status} {response.statusText}
+        </span>
+        <span className="resp-metrics">
+          <span className="resp-metric" title="HTTP 协议版本">
+            <span className="resp-metric-k">协议</span>
+            <span className="resp-metric-v">HTTP/{response.httpVersion || '1.1'}</span>
+          </span>
+          {response.timeMs != null && (
+            <span className="resp-metric" title="请求总耗时">
+              <span className="resp-metric-k">耗时</span>
+              <span className="resp-metric-v">{response.timeMs} ms</span>
+            </span>
+          )}
+          <span className="resp-metric" title="响应体大小">
+            <span className="resp-metric-k">大小</span>
+            <span className="resp-metric-v">{formatSize(response.sizeBytes)}</span>
+          </span>
+          {response.fromHistory && (
+            <span className="resp-metric resp-metric-history" title="此为历史记录中保存的响应快照">
+              <span className="resp-metric-k">来源</span>
+              <span className="resp-metric-v">历史快照 {response.historyTime || ''}</span>
+            </span>
+          )}
+        </span>
         <span className="flex-spacer" />
-        {onRetry && <button className="icon-btn" title="重新发送请求 (Shift+F10)" onClick={onRetry}><JbIcon name="update" size={14} /></button>}
-        {historyBtn}
-        {onSaveExample && <button className="btn-secondary" title="把当前响应保存为请求示例（示例可一键转 Mock）" onClick={onSaveExample}>存为示例</button>}
-        <button className="btn-secondary" onClick={onResponseToMock}>响应转 Mock</button>
-        {cornerActions}
+        <span className="resp-actions">
+          {onRetry && <button className="icon-btn" title="重新发送请求 (Shift+F10)" onClick={onRetry}><JbIcon name="update" size={14} /></button>}
+          {historyBtn}
+          {onSaveExample && <button className="btn-secondary" title="把当前响应保存为请求示例（示例可一键转 Mock）" onClick={onSaveExample}>存为示例</button>}
+          <button className="btn-secondary" onClick={onResponseToMock}>响应转 Mock</button>
+          {cornerActions}
+        </span>
       </div>
 
       <LayoutGroup id="resp-tabs">
       <div className="editor-tabs">
         <button className={tab === 'body' ? 'active' : ''} onClick={() => setTab('body')}>
-          Response
+          响应
           {tab === 'body' && <motion.span className="tab-indicator" layoutId="resp-tab-indicator" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
         </button>
         <button className={tab === 'headers' ? 'active' : ''} onClick={() => setTab('headers')}>
-          Headers
+          响应头
           <span className="tab-count">({Object.keys(response.headers).length})</span>
           {tab === 'headers' && <motion.span className="tab-indicator" layoutId="resp-tab-indicator" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
         </button>
@@ -858,28 +924,59 @@ export default function ResponsePanel({
         )}
         {tab === 'body' && view === 'diff' && <DiffView response={response} bases={diffBases} onToast={onToast} />}
         {tab === 'headers' && (
-          <table className="headers-table">
-            <tbody>
+          <div className="resp-table-pane">
+            <div className="resp-table-head" aria-hidden="true">
+              <span>响应头</span>
+              <span>值</span>
+              <span />
+            </div>
+            <div className="resp-header-list">
               {Object.entries(response.headers).map(([k, v]) => (
-                <tr key={k}>
-                  <td className="header-key">{k}</td>
-                  <td className="header-value">{v}</td>
-                </tr>
+                <div key={k} className="resp-header-row">
+                  <span className="resp-header-name" title={k}>{k}</span>
+                  <span className="resp-header-value" title={String(v)}>{v}</span>
+                  <button
+                    type="button"
+                    className="resp-header-copy"
+                    title={`复制 ${k} 的值`}
+                    aria-label={`复制 ${k} 的值`}
+                    onClick={() => copyHeaderValue(k, v)}
+                  >
+                    <JbIcon name="copy" size={12} />
+                  </button>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </div>
         )}
         {tab === 'cookies' && (
-          <table className="headers-table">
-            <tbody>
-              {setCookies.map((c, i) => (
-                <tr key={i}>
-                  <td className="header-key">Set-Cookie</td>
-                  <td className="header-value">{typeof c === 'string' ? c : c.raw}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="resp-table-pane">
+            <div className="resp-table-head" aria-hidden="true">
+              <span>Set-Cookie</span>
+              <span>值</span>
+              <span />
+            </div>
+            <div className="resp-header-list">
+              {setCookies.map((c, i) => {
+                const raw = typeof c === 'string' ? c : c.raw;
+                return (
+                  <div key={i} className="resp-header-row resp-cookie-row">
+                    <span className="resp-header-name">Set-Cookie</span>
+                    <span className="resp-header-value" title={String(raw)}>{raw}</span>
+                    <button
+                      type="button"
+                      className="resp-header-copy"
+                      title="复制 Cookie 值"
+                      aria-label="复制 Cookie 值"
+                      onClick={() => copyHeaderValue('Set-Cookie', raw)}
+                    >
+                      <JbIcon name="copy" size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
         {tab === 'timings' && response.timings && <TimingsView timings={response.timings} />}
         {tab === 'trace' && <TraceView trace={trace} />}
@@ -906,6 +1003,16 @@ export default function ResponsePanel({
  */
 function FailureView({ response, scriptResult, historyBtn, layoutBtn, onRetry, onRetryNoSsl, onOpenConsole, onToast }) {
   const explain = useMemo(() => explainRequestError(response), [response]);
+  const canceled = explain.code === 'REQ_CANCELED';
+  const warnCodes = new Set([
+    'REQ_TIMEOUT', 'ETIMEDOUT', 'TOO_MANY_REDIRECTS', 'PROXY_ERROR',
+    'BAD_URL', 'BAD_MULTIPART', 'BAD_GRAPHQL_VARS', 'BAD_REDIRECT_SCHEME'
+  ]);
+  const tone = canceled ? 'neutral' : (explain.sslRelated || warnCodes.has(explain.code)) ? 'warn' : 'error';
+  const statusLabel = canceled ? '已取消' : '请求失败';
+  const eyebrow = canceled ? '手动取消' : explain.sslRelated ? '证书校验' : (explain.phaseLabel ? `失败于 ${explain.phaseLabel}` : '请求未完成');
+  const heroIcon = canceled ? 'stop' : explain.sslRelated ? 'lock' : warnCodes.has(explain.code) ? 'time' : 'warning';
+  const retryLabel = canceled ? '重新发送' : '重试';
   const finalReq = response.finalRequest || null;
   const failUrl = useMemo(() => buildSentUrl(finalReq), [finalReq]);
   const sentHeaders = finalReq
@@ -924,21 +1031,55 @@ function FailureView({ response, scriptResult, historyBtn, layoutBtn, onRetry, o
 
   return (
     <div className="response-panel">
-      <div className="response-status">
-        <span className="status-tag status-bad">请求失败</span>
-        {explain.code && <span className="fail-code-tag">{explain.code}</span>}
+      <div className="response-status resp-summary">
+        <span className={`status-tag fail-status-tag fail-status-${tone}`}>{statusLabel}</span>
+        {explain.code && <span className={`fail-code-tag fail-code-${tone}`}>{explain.code}</span>}
         {response.timeMs != null && <span className="meta">{response.timeMs} ms</span>}
         {explain.phaseLabel && <span className="meta">失败于：{explain.phaseLabel}</span>}
         <span className="flex-spacer" />
         {historyBtn}
         {layoutBtn}
       </div>
-      <div className="fail-view">
-        <div className="fail-card">
-          <div className="fail-title">
-            <span className="fail-icon"><JbIcon name="warning" size={20} /></span>
-            <span>{explain.title}</span>
+      <div className={`fail-view fail-tone-view-${tone}`}>
+        <div className={`fail-card fail-tone-${tone}`} role={canceled ? undefined : 'alert'}>
+          <div className="fail-hero">
+            <span className={`fail-icon-tile fail-icon-${tone}`} aria-hidden="true">
+              <JbIcon name={heroIcon} size={20} />
+            </span>
+            <div className="fail-hero-copy">
+              <div className="fail-eyebrow">{eyebrow}</div>
+              <div className="fail-title">{explain.title}</div>
+              <div className="fail-desc">
+                {canceled ? '请求在完成前已停止，没有产生网络错误。可以调整参数后重新发送。' : '可以按下方建议排查，或直接重试；技术细节已折叠在下方，需要时可展开。'}
+              </div>
+            </div>
           </div>
+          {explain.suggestions.length > 0 && (
+            <div className="fail-suggests">
+              <div className="fail-suggests-title">排查建议</div>
+              {explain.suggestions.map((s, i) => (
+                <div key={i} className="fail-suggest-item"><span className="fail-suggest-num">{i + 1}</span><span>{s}</span></div>
+              ))}
+            </div>
+          )}
+          <div className="fail-actions">
+            {onRetry && (
+              <button className="btn-primary" onClick={onRetry}>
+                <JbIcon name={canceled ? 'play' : 'update'} size={12} /> {retryLabel}
+              </button>
+            )}
+            {explain.sslRelated && onRetryNoSsl && (
+              <button className="btn-secondary" onClick={onRetryNoSsl}><JbIcon name="lock" size={12} /> 关闭 SSL 校验并重试</button>
+            )}
+            {finalReq && (
+              <button className="btn-secondary" onClick={() => copyText(toCurl(finalReq), 'cURL 命令已复制')}><JbIcon name="copy" size={12} /> 复制 cURL</button>
+            )}
+            {onOpenConsole && <button className="btn-secondary" onClick={onOpenConsole}><JbIcon name="terminal" size={12} /> 查看控制台日志</button>}
+          </div>
+        </div>
+
+        <details className="fail-tech">
+          <summary>原始错误信息</summary>
           <div className="fail-raw-row">
             <pre className="fail-raw">{response.error || '（无错误详情）'}</pre>
             <button
@@ -956,29 +1097,11 @@ function FailureView({ response, scriptResult, historyBtn, layoutBtn, onRetry, o
               <pre className="fail-raw fail-stack">{response.errorStack}</pre>
             </details>
           )}
-          {explain.suggestions.length > 0 && (
-            <div className="fail-suggests">
-              <div className="fail-suggests-title">排查建议</div>
-              {explain.suggestions.map((s, i) => (
-                <div key={i} className="fail-suggest-item"><span className="fail-suggest-dot">•</span>{s}</div>
-              ))}
-            </div>
-          )}
-          <div className="fail-actions">
-            {onRetry && <button className="btn-primary" onClick={onRetry}>重试</button>}
-            {explain.sslRelated && onRetryNoSsl && (
-              <button className="btn-secondary" onClick={onRetryNoSsl}>关闭 SSL 校验并重试</button>
-            )}
-            {finalReq && (
-              <button className="btn-secondary" onClick={() => copyText(toCurl(finalReq), 'cURL 命令已复制')}>复制 cURL</button>
-            )}
-            {onOpenConsole && <button className="btn-secondary" onClick={onOpenConsole}>查看控制台日志</button>}
-          </div>
-        </div>
+        </details>
 
         {finalReq && (
-          <details className="fail-section" open>
-            <summary>实际发送的请求（变量已替换）</summary>
+          <details className="fail-section">
+            <summary>实际发送的请求 <span>变量已替换 · 点击展开</span></summary>
             <div className="fail-req-line">
               <span className={`method method-${finalReq.method}`}>{finalReq.method}</span>
               <span className="fail-req-url">{failUrl}</span>

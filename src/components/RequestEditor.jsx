@@ -48,7 +48,7 @@ const BODY_TYPE_DESC = {
 /**
  * 脚本片段插入浮层：按分类展示模板，选中后插入代码到目标字段
  */
-function ScriptSnippetPopover({ onInsert }) {
+function ScriptSnippetPopover({ onInsert, stage }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef(null);
   const popoverRef = useRef(null);
@@ -78,16 +78,20 @@ function ScriptSnippetPopover({ onInsert }) {
       </button>
       {open && (
         <div className="snippet-popover" ref={popoverRef}>
-          {SCRIPT_TEMPLATES.map((cat) => (
-            <div key={cat.category} className="snippet-category">
-              <div className="snippet-category-title">{cat.category}</div>
-              {cat.templates.map((tpl) => (
-                <div key={tpl.name} className="snippet-item" onClick={() => { onInsert(tpl.code); setOpen(false); }}>
-                  {tpl.name}
-                </div>
-              ))}
-            </div>
-          ))}
+          {SCRIPT_TEMPLATES.map((cat) => {
+            const templates = cat.templates.filter((tpl) => !tpl.stage || tpl.stage === stage);
+            if (!templates.length) return null;
+            return (
+              <div key={cat.category} className="snippet-category">
+                <div className="snippet-category-title">{cat.category}</div>
+                {templates.map((tpl) => (
+                  <div key={tpl.name} className="snippet-item" onClick={() => { onInsert(tpl.code); setOpen(false); }}>
+                    {tpl.name}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -290,11 +294,11 @@ export function RequestBar({ request, sending, error, varNames = [], varMap = nu
         >{urlExpanded ? '收起' : '全文'}</button>
       )}
       {sending ? (
-        <button className="btn-primary btn-sending" title="请求发送中，点击取消" onClick={onCancel}>
+        <button className="btn-primary req-send-btn btn-sending" title="请求发送中，点击取消" onClick={onCancel}>
           <span className="btn-ring" aria-hidden="true" />发送中
         </button>
       ) : (
-        <button className="btn-primary" onClick={onSend}>发送</button>
+        <button className="btn-primary req-send-btn" onClick={onSend}><JbIcon name="play" size={12} />发送</button>
       )}
       {sending && <span className="url-progress-bar" />}
     </div>
@@ -555,7 +559,7 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
   const presetsBtn = (
     <>
       <button
-        className={`icon-btn kv-bulk-btn ${presetMenu ? 'on' : ''}`}
+        className={`icon-btn kv-preset-btn ${presetMenu ? 'on' : ''}`}
         title="应用 HTTP 请求头预设"
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
@@ -589,7 +593,7 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
   const paramPresetsBtn = (
     <>
       <button
-        className={`icon-btn kv-bulk-btn ${paramPresetMenu ? 'on' : ''}`}
+        className={`icon-btn kv-preset-btn ${paramPresetMenu ? 'on' : ''}`}
         title="应用参数预设"
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
@@ -629,9 +633,9 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
   const [visibleKeys, setVisibleKeys] = useState(TAB_ORDER);
 
   const tabDefs = [
-    ['params', 'Params', request.params.filter((p) => p.key).length, false, true],
-    ['body', 'Body', 0, request.bodyType !== 'none', false],
-    ['headers', 'Headers', request.headers.filter((h) => h.key).length, false, true],
+    ['params', '参数', request.params.filter((p) => p.key).length, false, true],
+    ['body', '请求体', 0, request.bodyType !== 'none', false],
+    ['headers', '请求头', request.headers.filter((h) => h.key).length, false, true],
     ['history', '历史', requestHistory.length, false, true],
     ['auth', '授权', 0, auth.type !== 'none', false],
     ['script', '脚本', 0, !!(request.preScript || request.postScript), false],
@@ -653,7 +657,8 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
     const widths = Array.from(sizer.querySelectorAll(':scope > button')).map((b) => b.offsetWidth);
     const moreWrap = sizer.querySelector('.editor-tabs-more-wrap');
     const moreW = moreWrap ? moreWrap.offsetWidth : 0;
-    const GAP = 2; // 与 .editor-tabs 的 gap 保持一致
+    // 从实际页签行读取 gap（样式可能随主题/紧凑模式调整），避免收纳阈值与真实间距不一致
+    const GAP = parseFloat(rowStyle.columnGap || rowStyle.gap) || 4;
     const all = tabDefs.map((d) => d[0]);
     const n = all.length;
     const sumW = (list) => list.reduce((acc, i) => acc + widths[i], 0) + GAP * Math.max(0, list.length - 1);
@@ -765,7 +770,8 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
             valuePlaceholder="参数值"
             varNames={varNames}
             varMap={varMap}
-            label="参数列表"
+            label="查询参数"
+            columnHeaders
             toolbarExtra={paramPresetsBtn}
           />
         )}
@@ -778,7 +784,8 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
             keySuggestions={COMMON_HEADERS}
             varNames={varNames}
             varMap={varMap}
-            label="请求头列表"
+            label="请求头"
+            columnHeaders
             lockedRows={lockedHeaderRows}
             toolbarExtra={presetsBtn}
           />
@@ -861,6 +868,7 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
           <div className="body-editor">
             {/* 类型选择：下拉分组菜单（表单类 / 原始类 / 其他），当前项打勾 */}
             <div className="body-type-bar">
+              <span className="body-type-caption">请求体类型</span>
               <span className="body-type-drop-wrap">
                 <button
                   className={`body-type-drop${bodyMenu ? ' on' : ''}`}
@@ -893,14 +901,24 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
                   </div>
                 )}
               </span>
+              <span className="flex-spacer" />
               {request.bodyType === 'json' && (
-                <>
-                  <button className="btn-text" title="格式化 JSON" onClick={handleFormatJson}>格式化</button>
-                </>
+                <button className="btn-text body-format-btn" title="格式化 JSON" onClick={handleFormatJson}>
+                  <JbIcon name="code" size={12} /> 格式化
+                </button>
               )}
             </div>
             {fmtError && request.bodyType === 'json' && (
               <div className="script-error">JSON 格式错误：{fmtError}</div>
+            )}
+            {request.bodyType === 'none' && (
+              <div className="body-none-hint">
+                <span className="body-none-ic" aria-hidden="true"><JbIcon name="file" size={18} /></span>
+                <div className="body-none-copy">
+                  <b>此请求不携带请求体</b>
+                  <span>选择上方的请求体类型后，即可编辑 JSON、表单或原始文本。</span>
+                </div>
+              </div>
             )}
             {request.bodyType === 'form' && (
               <KeyValueEditor
@@ -911,6 +929,7 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
                 varNames={varNames}
                 varMap={varMap}
                 label="表单字段"
+                columnHeaders
               />
             )}
             {request.bodyType === 'multipart' && (
@@ -953,7 +972,7 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
                 title="响应后执行，可断言测试 / 提取变量"
               >后置脚本{(request.postScript || '').trim() ? <span className="dot-indicator on" /> : null}</button>
               <span className="flex-spacer" />
-              <ScriptSnippetPopover onInsert={(code) => {
+              <ScriptSnippetPopover stage={activeScriptField} onInsert={(code) => {
                 const field = activeScriptField;
                 const prev = request[field] || '';
                 const newVal = prev ? prev + '\n' + code : code;

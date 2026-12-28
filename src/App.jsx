@@ -4098,51 +4098,55 @@ export default function App() {
 
             {/* 标题行：请求名（点击重命名）+ 所属集合路径 + 保存按钮 */}
 
-            <div className="title-row">
+            <div className="request-head req-hero">
 
-              <span className="req-title" title="点击重命名" onClick={handleRenameRequest}>
+            <div className="title-row req-hero-top">
 
-                {reqDisplayName(activeRequest)}<span className="req-title-edit"><JbIcon name="pencil" size={12} /></span>
-
+              <span className="req-hero-icon palette-tint-blue" aria-hidden="true">
+                <JbIcon name="play" size={16} />
               </span>
 
-              {breadcrumb ? (
-
-                <span className="title-crumbs">
-
-                  {breadcrumb.map((seg, i) => (
-
-                    <React.Fragment key={i}>
-
-                      {i > 0 && <span className="crumb-sep">›</span>}
-
-                      <span className="crumb">{seg}</span>
-
-                    </React.Fragment>
-
-                  ))}
-
+              <span className="req-hero-ident">
+                <span className="req-title" title="点击重命名" onClick={handleRenameRequest}>
+                  {reqDisplayName(activeRequest)}<span className="req-title-edit"><JbIcon name="pencil" size={12} /></span>
                 </span>
-
-              ) : (
-
-                <span className="title-unsaved">未保存到集合</span>
-
-              )}
-
-              <SameEndpointMenu
-                items={sameEndpoint}
-                current={activeRequest}
-                lastSendOf={lastSendOf}
-                hasResponse={(r) => !!responseFor(r)}
-                onOpen={handleOpenRequest}
-                onCompare={handleCompareSameEndpoint}
-                onRunAll={handleRunSameEndpoint}
-                onBatchEdit={handleOpenBatchEdit}
-                openSignal={sameEpSignal}
-              />
+                <span className="req-hero-meta">
+                  {breadcrumb ? (
+                    <span className="req-path" title={breadcrumb.join(' › ')}>
+                      <span className="req-path-ic" aria-hidden="true"><JbIcon name="folder" size={11} /></span>
+                      {breadcrumb.map((seg, i) => (
+                        <React.Fragment key={i}>
+                          {i > 0 && <span className="req-path-sep" aria-hidden="true">/</span>}
+                          <span className={`req-path-seg${i === breadcrumb.length - 1 ? ' is-current' : ''}`}>{seg}</span>
+                        </React.Fragment>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="req-path req-path-unsaved">未保存到集合</span>
+                  )}
+                  <SameEndpointMenu
+                    items={sameEndpoint}
+                    current={activeRequest}
+                    lastSendOf={lastSendOf}
+                    hasResponse={(r) => !!responseFor(r)}
+                    onOpen={handleOpenRequest}
+                    onCompare={handleCompareSameEndpoint}
+                    onRunAll={handleRunSameEndpoint}
+                    onBatchEdit={handleOpenBatchEdit}
+                    openSignal={sameEpSignal}
+                  />
+                </span>
+              </span>
 
               <span className="flex-spacer" />
+
+              <span
+                className={`req-run-pill ${curTab.sending ? 'is-sending' : curTab.response ? (curTab.response.ok ? 'is-ok' : 'is-error') : 'is-idle'}`}
+                title="请求状态，响应详情在下方查看"
+              >
+                <i className="req-run-dot" aria-hidden="true" />
+                {curTab.sending ? '发送中…' : curTab.response ? (curTab.response.ok ? `已响应 ${curTab.response.status}` : '请求失败') : '准备发送'}
+              </span>
 
               <button className="btn-secondary btn-save-sm" title="保存请求 (Ctrl+S)" onClick={handleSaveRequest}>保存</button>
 
@@ -4175,6 +4179,8 @@ export default function App() {
               onToast={showToast}
 
             />
+
+            </div>
 
             <div
 
@@ -4251,6 +4257,10 @@ export default function App() {
                 response={curTab.response}
 
                 requestId={activeRequest && activeRequest.id}
+
+                request={activeRequest}
+
+                environmentName={activeEnv ? activeEnv.name : ''}
 
                 sending={curTab.sending}
 
