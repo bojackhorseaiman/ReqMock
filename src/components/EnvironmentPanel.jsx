@@ -142,13 +142,6 @@ export default function EnvironmentPanel({ environment, isActive, isGlobal, glob
                     spellCheck={false}
                   />
                 )}
-                {!isGlobal && (isActive
-                  ? <span className="env-active-badge"><span className="env-active-dot" aria-hidden="true" />当前激活</span>
-                  : onActivate && (
-                    <button type="button" className="btn-primary env-activate-btn" onClick={() => onActivate(environment.id)}>
-                      <JbIcon name="checkmark" size={12} /> 设为激活
-                    </button>
-                  ))}
               </div>
               {!isGlobal && (
                 <div className="env-color-row">
@@ -173,6 +166,13 @@ export default function EnvironmentPanel({ environment, isActive, isGlobal, glob
             </div>
             <span className="flex-spacer" />
             <div className="env-hero-actions">
+              {!isGlobal && (isActive
+                ? <span className="env-active-badge"><span className="env-active-dot" aria-hidden="true" />当前激活</span>
+                : onActivate && (
+                  <button type="button" className="btn-primary env-activate-btn" onClick={() => onActivate(environment.id)}>
+                    <JbIcon name="checkmark" size={12} /> 设为激活
+                  </button>
+                ))}
               <button
                 type="button"
                 className={`btn-secondary env-preview-btn${showPreview ? ' is-on' : ''}`}
