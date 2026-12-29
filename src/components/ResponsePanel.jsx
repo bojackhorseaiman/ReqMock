@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, LayoutGroup } from 'framer-motion';
 import { tokenizeJson, HIGHLIGHT_MAX_LENGTH } from '../utils/highlightUtil.js';
 import JsonFormatWorker from '../utils/jsonFormatWorker.js?worker';
@@ -984,14 +985,15 @@ export default function ResponsePanel({
         </div>
       </div>
 
-      {decodeTip && (
+      {decodeTip && createPortal(
         <div className="decode-tip" style={{ left: decodeTip.x, top: decodeTip.y }}>
           <div className="decode-tip-title">
             {decodeTip.kind === 'jwt' ? 'JWT 解码' : 'Base64 解码'}
             <span className="decode-tip-close" onClick={() => setDecodeTip(null)}><JbIcon name="close" size={12} /></span>
           </div>
           <pre className="decode-tip-body">{decodeTip.text}</pre>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

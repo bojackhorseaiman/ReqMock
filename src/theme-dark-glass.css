@@ -636,12 +636,12 @@
 :root[data-theme='dark'] .var-preview,
 :root[data-theme='dark'] .var-suggest {
   color: var(--warm-ink);
-  border: 1px solid rgba(255, 255, 255, 0.129) !important;
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
   border-radius: 16px !important;
-  background: rgba(255, 255, 255, 0.123) !important;
+  background: rgba(38, 34, 30, 0.94) !important;
   -webkit-backdrop-filter: blur(24px) saturate(150%);
   backdrop-filter: blur(24px) saturate(150%);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.512), 0 2px 8px rgba(0, 0, 0, 0.192), inset 0 1px 0 #fff !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 4px 14px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
 }
 :root[data-theme='dark'] .var-preview-map {
   border-bottom-color: rgba(255, 255, 255, 0.088) !important;
@@ -1491,4 +1491,83 @@
 :root[data-theme='dark'] ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.286);
   background-clip: content-box;
+}
+
+/* ============================================================================
+   浮层：右键菜单 / 历史范围切换
+   ============================================================================ */
+:root[data-theme='dark'] .ctx-menu {
+  min-width: 190px;
+  padding: 6px;
+  color: var(--warm-ink);
+  border: 1px solid rgba(255, 255, 255, 0.115) !important;
+  border-radius: 16px !important;
+  background: rgba(38, 34, 30, 0.92) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(28px) saturate(160%);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.52),
+    0 5px 16px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.115) !important;
+  font-size: 12.5px;
+}
+:root[data-theme='dark'] .ctx-item {
+  padding: 7px 9px;
+  border-radius: 10px;
+  color: var(--warm-ink-2);
+}
+:root[data-theme='dark'] .ctx-item:hover {
+  background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, 0.06));
+  color: var(--warm-ink);
+}
+:root[data-theme='dark'] .ctx-item.ctx-item-active {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--warm-ink);
+}
+:root[data-theme='dark'] .ctx-item.ctx-danger:hover {
+  background: rgba(255, 59, 48, 0.17);
+  color: var(--red);
+}
+:root[data-theme='dark'] .ctx-sep {
+  margin: 5px 4px;
+  background: rgba(255, 255, 255, 0.085);
+}
+:root[data-theme='dark'] .ctx-kbd {
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--warm-ink-4);
+}
+:root[data-theme='dark'] .ctx-menu-section {
+  color: var(--warm-ink-4);
+}
+:root[data-theme='dark'] .hp-builtin-tag {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+:root[data-theme='dark'] .eh-scope-switch {
+  gap: 2px;
+  padding: 3px;
+  overflow: visible;
+  border: 1px solid rgba(255, 255, 255, 0.095) !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.055) !important;
+  box-shadow: var(--warm-pill-shadow) !important;
+}
+:root[data-theme='dark'] .eh-scope-switch button {
+  padding: 5px 11px !important;
+  border-radius: 999px !important;
+  color: var(--warm-ink-3) !important;
+  font-size: 11px !important;
+  font-weight: 500;
+  line-height: 1.2;
+}
+:root[data-theme='dark'] .eh-scope-switch button:hover {
+  color: var(--warm-ink) !important;
+}
+:root[data-theme='dark'] .eh-scope-switch button.on {
+  background: rgba(255, 255, 255, 0.13) !important;
+  color: var(--accent) !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
 }

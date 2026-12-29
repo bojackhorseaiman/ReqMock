@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { badgeSpring, paneSlide } from '../utils/motionPresets.js';
 import CollectionsPopover from './CollectionsPopover.jsx';
@@ -21,6 +22,14 @@ const ACTIVITIES = [
 ];
 const TOOL_TONES = ['blue', 'orange', 'purple', 'green'];
 
+/** 右键菜单坐标夹在视口内；菜单经 portal 挂到 body，坐标即视口坐标。 */
+function clampMenuPoint(x, y, width = 220, height = 200) {
+  return {
+    x: Math.max(8, Math.min(x, window.innerWidth - width - 8)),
+    y: Math.max(8, Math.min(y, window.innerHeight - height - 8))
+  };
+}
+
 export default function Sidebar(props) {
   const {
     activity, panelOpen, onActivity, onTogglePanel,
@@ -31,7 +40,7 @@ export default function Sidebar(props) {
     onImport, onImportContent, onExportAll,
     onOpenEnv, onNewEnv, onExportEnvs,
     onDeleteEnv,
-    onSelectRoute, onAddRoute, onOpenMock,
+    onSelectRoute, onAddRoute, onOpenMock, onRouteToRequest, onDeleteRoute,
     onOpenCookies, onOpenTool,
     onOpenHistory, onDeleteHistory, onClearHistory, onCopyHistoryCurl,
     settings, onChangeSettings, onOpenSettings,
@@ -44,6 +53,8 @@ export default function Sidebar(props) {
   const [envDragOver, setEnvDragOver] = useState(false);
   // 环境列表右键菜单：{ env, x, y }
   const [envMenu, setEnvMenu] = useState(null);
+  // Mock 路由右键菜单：{ route, x, y }
+  const [routeMenu, setRouteMenu] = useState(null);
   useEffect(() => {
     if (!envMenu) return undefined;
     const close = () => setEnvMenu(null);
@@ -55,6 +66,17 @@ export default function Sidebar(props) {
       window.removeEventListener('keydown', onKey);
     };
   }, [envMenu]);
+  useEffect(() => {
+    if (!routeMenu) return undefined;
+    const close = () => setRouteMenu(null);
+    const onKey = (e) => { if (e.key === 'Escape') setRouteMenu(null); };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [routeMenu]);
   // 「API 集合」改为浮层：活动项是 collections 时不显示侧栏
   const showPanel = panelOpen && activity !== 'collections';
   // 集合浮层是最上层导航：它打开时不显示底层导航项的激活态，避免两个图标同时高亮
@@ -242,11 +264,7 @@ export default function Sidebar(props) {
                     title={`${env.name}（${env.id === activeEnvId ? '当前激活环境，点击编辑' : '点击编辑'}${onDeleteEnv ? '；右键可删除' : ''}）`}
                     onContextMenu={(e) => {
                       e.preventDefault();
-                      setEnvMenu({
-                        env,
-                        x: Math.min(e.clientX, window.innerWidth - 200),
-                        y: Math.min(e.clientY, window.innerHeight - 140)
-                      });
+                      setEnvMenu({ env, ...clampMenuPoint(e.clientX, e.clientY, 200, 150) });
                     }}
                   >
                     <span className={`env-dot ${env.id === activeEnvId ? 'env-dot-active' : ''}`}><JbIcon name="earth" size={12} /></span>
@@ -254,7 +272,7 @@ export default function Sidebar(props) {
                     <span className="tree-count">{(env.variables || []).filter((v) => v.key).length}</span>
                   </div>
                 ))}
-                {envMenu && (
+                {envMenu && createPortal(
                   <div
                     className="ctx-menu env-list-menu"
                     style={{ position: 'fixed', left: envMenu.x, top: envMenu.y }}
@@ -274,7 +292,8 @@ export default function Sidebar(props) {
                         >删除环境</div>
                       </>
                     )}
-                  </div>
+                  </div>,
+                  document.body
                 )}
                 <div className="env-hint">可将环境 / 集合 JSON 文件拖入此处导入</div>
               </div>
@@ -294,11 +313,52 @@ export default function Sidebar(props) {
                     key={route.id}
                     className={`list-item ${route.id === selectedRouteId && curTab.kind === 'mock' ? 'selected' : ''} ${route.enabled === false ? 'disabled' : ''}`}
                     onClick={() => onSelectRoute(route.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setRouteMenu({ route, ...clampMenuPoint(e.clientX, e.clientY, 210, 170) });
+                    }}
+                    title={`${route.method} ${route.path}｜右键可转调试请求或删除`}
                   >
                     <span className={`method method-${route.method}`}>{route.method}</span>
                     <span className="item-name" title={route.path}>{route.name}</span>
                   </div>
                 ))}
+                {routeMenu && createPortal(
+                  <div
+                    className="ctx-menu route-list-menu"
+                    style={{ position: 'fixed', left: routeMenu.x, top: routeMenu.y }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                  >
+                    <div
+                      className="ctx-item"
+                      onClick={() => { onSelectRoute(routeMenu.route.id); setRouteMenu(null); }}
+                    >打开路由</div>
+                    {onRouteToRequest && (
+                      <div
+                        className="ctx-item"
+                        onClick={() => { onRouteToRequest(routeMenu.route); setRouteMenu(null); }}
+                      >转调试请求</div>
+                    )}
+                    <div
+                      className="ctx-item"
+                      onClick={() => {
+                        const path = routeMenu.route.path || '';
+                        if (navigator.clipboard) navigator.clipboard.writeText(path).then(() => onToast?.('已复制路由路径', 'success')).catch(() => {});
+                        setRouteMenu(null);
+                      }}
+                    >复制路径</div>
+                    {onDeleteRoute && (
+                      <>
+                        <div className="ctx-sep" />
+                        <div
+                          className="ctx-item ctx-danger"
+                          onClick={() => { const id = routeMenu.route.id; setRouteMenu(null); onDeleteRoute(id); }}
+                        >删除路由</div>
+                      </>
+                    )}
+                  </div>,
+                  document.body
+                )}
               </>
             )}
 
@@ -564,7 +624,7 @@ function HistoryPane({ history, onOpen, onDelete, onClear, onCopyCurl }) {
                   onClick={() => onOpen(item)}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    setMenu({ item, x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 200) });
+                    setMenu({ item, ...clampMenuPoint(e.clientX, e.clientY, 200, 200) });
                   }}
                 >
                   <span className={`history-method method-${method}`}>{method}</span>
@@ -580,7 +640,7 @@ function HistoryPane({ history, onOpen, onDelete, onClear, onCopyCurl }) {
         );
       })}
 
-      {menu && (
+      {menu && createPortal(
         <div className="ctx-menu" style={{ position: 'fixed', left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()}>
           <div className="ctx-item" onClick={() => { onOpen(menu.item); setMenu(null); }}>打开请求</div>
           {menu.item.responseSnapshot && (
@@ -593,7 +653,8 @@ function HistoryPane({ history, onOpen, onDelete, onClear, onCopyCurl }) {
           {onDelete && (
             <div className="ctx-item ctx-danger" onClick={() => { onDelete(menu.item.id); setMenu(null); }}>删除该记录</div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

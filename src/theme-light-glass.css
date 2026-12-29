@@ -1492,3 +1492,82 @@
   background: rgba(60, 60, 67, 0.26);
   background-clip: content-box;
 }
+
+/* ============================================================================
+   浮层：右键菜单 / 历史范围切换
+   ============================================================================ */
+:root[data-theme='light'] .ctx-menu {
+  min-width: 190px;
+  padding: 6px;
+  color: var(--warm-ink);
+  border: 1px solid rgba(255, 255, 255, 0.94) !important;
+  border-radius: 16px !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(28px) saturate(160%);
+  box-shadow:
+    0 20px 56px rgba(78, 58, 40, 0.18),
+    0 4px 14px rgba(78, 58, 40, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98) !important;
+  font-size: 12.5px;
+}
+:root[data-theme='light'] .ctx-item {
+  padding: 7px 9px;
+  border-radius: 10px;
+  color: var(--warm-ink-2);
+}
+:root[data-theme='light'] .ctx-item:hover {
+  background: color-mix(in srgb, var(--accent) 9%, rgba(60, 60, 67, 0.06));
+  color: var(--warm-ink);
+}
+:root[data-theme='light'] .ctx-item.ctx-item-active {
+  background: rgba(60, 60, 67, 0.075);
+  color: var(--warm-ink);
+}
+:root[data-theme='light'] .ctx-item.ctx-danger:hover {
+  background: rgba(255, 59, 48, 0.09);
+  color: var(--red);
+}
+:root[data-theme='light'] .ctx-sep {
+  margin: 5px 4px;
+  background: rgba(60, 60, 67, 0.085);
+}
+:root[data-theme='light'] .ctx-kbd {
+  border: 1px solid rgba(60, 60, 67, 0.08);
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.05);
+  color: var(--warm-ink-4);
+}
+:root[data-theme='light'] .ctx-menu-section {
+  color: var(--warm-ink-4);
+}
+:root[data-theme='light'] .hp-builtin-tag {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+:root[data-theme='light'] .eh-scope-switch {
+  gap: 2px;
+  padding: 3px;
+  overflow: visible;
+  border: 1px solid rgba(255, 255, 255, 0.88) !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.44) !important;
+  box-shadow: var(--warm-pill-shadow) !important;
+}
+:root[data-theme='light'] .eh-scope-switch button {
+  padding: 5px 11px !important;
+  border-radius: 999px !important;
+  color: var(--warm-ink-3) !important;
+  font-size: 11px !important;
+  font-weight: 500;
+  line-height: 1.2;
+}
+:root[data-theme='light'] .eh-scope-switch button:hover {
+  color: var(--warm-ink) !important;
+}
+:root[data-theme='light'] .eh-scope-switch button.on {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: var(--accent) !important;
+  box-shadow: 0 3px 10px rgba(78, 58, 40, 0.10), inset 0 1px 0 #fff !important;
+}

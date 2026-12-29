@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { JbIcon } from './Icons.jsx';
 import KeyValueEditor from './KeyValueEditor.jsx';
@@ -19,6 +20,22 @@ import { diffRequests, describeChange, changeLabel, shortenValue } from '../util
 
 import { HeaderPresetsModal } from './Modals.jsx';
 import { ParamPresetsModal } from './Modals.jsx';
+
+/**
+ * 浮层菜单挂到 document.body 后按视口定位：玻璃卡片的 backdrop-filter 会成为
+ * fixed 后代的包含块，若留在卡片内，top/left 的视口坐标会整体偏移。
+ * 靠近视口底部时向上翻转，避免菜单被裁掉。
+ */
+function menuBelow(rect, { menuWidth = 220, estHeight = 280, gap = 6 } = {}) {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const left = Math.max(8, Math.min(rect.left, vw - menuWidth - 8));
+  let top = rect.bottom + gap;
+  if (top + estHeight > vh - 8) {
+    top = Math.max(8, Math.min(rect.top - estHeight - gap, vh - estHeight - 8));
+  }
+  return { top, left };
+}
 
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
 
@@ -265,6 +282,7 @@ export function RequestBar({ request, sending, error, varNames = [], varMap = nu
           varNames={varNames}
           varMap={varMap}
           highlight
+          suppressPreview={showSuggestions}
           onChange={handleUrlChange}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
@@ -566,10 +584,10 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
           e.stopPropagation();
           if (presetMenu) { setPresetMenu(null); return; }
           const rect = e.currentTarget.getBoundingClientRect();
-          setPresetMenu({ top: rect.bottom + 4, left: rect.left });
+          setPresetMenu(menuBelow(rect, { estHeight: 320, menuWidth: 236 }));
         }}
       >预设 <JbIcon name="caret-down" size={10} className="caret-icon" /></button>
-      {presetMenu && (
+      {presetMenu && createPortal(
         <div className="ctx-menu hp-menu" style={{ top: presetMenu.top, left: presetMenu.left }} onMouseDown={(e) => e.stopPropagation()}>
           {headerPresets.map((p) => (
             <div
@@ -584,7 +602,8 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
           ))}
           <div className="ctx-sep" />
           <div className="ctx-item" onClick={() => { setPresetMenu(null); setPresetMgrOpen(true); }}>管理预设…</div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
@@ -600,10 +619,10 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
           e.stopPropagation();
           if (paramPresetMenu) { setParamPresetMenu(null); return; }
           const rect = e.currentTarget.getBoundingClientRect();
-          setParamPresetMenu({ top: rect.bottom + 4, left: rect.left });
+          setParamPresetMenu(menuBelow(rect, { estHeight: 320, menuWidth: 236 }));
         }}
       >预设 <JbIcon name="caret-down" size={10} className="caret-icon" /></button>
-      {paramPresetMenu && (
+      {paramPresetMenu && createPortal(
         <div className="ctx-menu hp-menu" style={{ top: paramPresetMenu.top, left: paramPresetMenu.left }} onMouseDown={(e) => e.stopPropagation()}>
           {paramPresets.map((p) => (
             <div
@@ -618,7 +637,8 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
           ))}
           <div className="ctx-sep" />
           <div className="ctx-item" onClick={() => { setParamPresetMenu(null); setParamPresetMgrOpen(true); }}>管理预设…</div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
@@ -731,13 +751,13 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
                   const rect = e.currentTarget.getBoundingClientRect();
                   // 菜单与“»”按钮右对齐，避免从左缘展开后越过卡片边界压住右侧响应区
                   const menuWidth = 196;
+                  const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
                   setTabsMenu(tabsMenu ? null : {
-                    top: rect.bottom + 4,
-                    left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8))
+                    ...menuBelow({ top: rect.top, bottom: rect.bottom, left }, { estHeight: 200, menuWidth }),
                   });
                 }}
             ><JbIcon name="double-chevron-right" size={14} /></button>
-            {tabsMenu && (
+            {tabsMenu && createPortal(
               <div className="ctx-menu hp-menu editor-tabs-menu" style={{ top: tabsMenu.top, left: tabsMenu.left }} onMouseDown={(e) => e.stopPropagation()}>
                 {hiddenDefs.map(([key, label, count, , hasCount]) => (
                   <div key={key} className="ctx-item" onClick={() => { setTab(key); setTabsMenu(null); }}>
@@ -745,7 +765,8 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
                     {hasCount && count > 0 && <span className="ctx-kbd">{count}</span>}
                   </div>
                 ))}
-              </div>
+              </div>,
+              document.body
             )}
           </span>
         )}
@@ -879,13 +900,13 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
                   className={`body-type-drop${bodyMenu ? ' on' : ''}`}
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
-                    setBodyMenu(bodyMenu ? null : { top: rect.bottom + 4, left: rect.left });
+                    setBodyMenu(bodyMenu ? null : menuBelow(rect, { estHeight: 280, menuWidth: 260 }));
                   }}
                 >
                   {BODY_TYPE_LABELS[request.bodyType] || request.bodyType}
                   <JbIcon name="caret-down" size={10} className="caret-icon" />
                 </button>
-                {bodyMenu && (
+                {bodyMenu && createPortal(
                   <div className="ctx-menu body-type-menu" style={{ top: bodyMenu.top, left: bodyMenu.left }} onMouseDown={(e) => e.stopPropagation()}>
                     {[
                       { title: '表单类', items: ['form', 'multipart'] },
@@ -903,7 +924,8 @@ export default function RequestEditor({ request, varNames = [], varMap = {}, own
                         ))}
                       </React.Fragment>
                     ))}
-                  </div>
+                  </div>,
+                  document.body
                 )}
               </span>
               <span className="flex-spacer" />

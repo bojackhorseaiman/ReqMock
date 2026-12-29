@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { JbIcon } from './Icons.jsx';
 import { splitAiText } from '../utils/aiContext.js';
@@ -65,7 +66,7 @@ export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, 
     } catch (e) { /* 剪贴板不可用时静默 */ }
   };
 
-  return (
+  return createPortal(
     <motion.aside
       ref={rootRef}
       className="ai-drawer"
@@ -115,6 +116,7 @@ export default function AiDrawer({ task, title = 'AI 助手', onClose, onApply, 
         <span className="flex-spacer" />
         {onApply && <button className="btn-primary" disabled={running || !result} onClick={() => onApply(result)}>{applyLabel}</button>}
       </div>
-    </motion.aside>
+    </motion.aside>,
+    document.body
   );
 }

@@ -10,7 +10,7 @@ import { execNativeEdit } from '../utils/nativeEdit.js';
  * 'vars' 为纯 {{变量}} chip 高亮（适合 Header / 表单值等非 URL 场景）
  * 传入 varMap 后聚焦时显示「当前环境解析预览」气泡，补全列表附带变量当前值
  */
-export default function VarInput({ value, onChange, varNames = [], varMap = null, className = '', highlight = false, ...rest }) {
+export default function VarInput({ value, onChange, varNames = [], varMap = null, className = '', highlight = false, suppressPreview = false, ...rest }) {
   const [sug, setSug] = useState(null); // { prefix, items }
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false); // 悬停也展示环境解析预览
@@ -106,7 +106,7 @@ export default function VarInput({ value, onChange, varNames = [], varMap = null
 
   // 当前环境解析预览：聚焦或悬停 + 含 {{变量}} 引用 + 未弹补全时显示
   const hasVarRef = /\{\{[^}]+\}\}/.test(String(value ?? ''));
-  const previewOn = (focused || hovered || !!selMenu) && !sug && !!varMap && hasVarRef;
+  const previewOn = (focused || hovered || !!selMenu) && !sug && !suppressPreview && !!varMap && hasVarRef;
   const resolvedRaw = previewOn ? resolveVars(String(value), varMap) : '';
   const resolved = previewOn && (highlight === 'url' || highlight === true)
     ? normalizeResolvedUrl(resolvedRaw)

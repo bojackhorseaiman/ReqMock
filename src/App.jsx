@@ -4052,6 +4052,10 @@ export default function App() {
 
         onOpenMock={() => openPageTab('mock')}
 
+        onRouteToRequest={handleRouteToRequest}
+
+        onDeleteRoute={handleDeleteRoute}
+
         onOpenCookies={() => openPageTab('cookies')}
 
         onOpenTool={(tool) => openPageTab('tool', { tool })}

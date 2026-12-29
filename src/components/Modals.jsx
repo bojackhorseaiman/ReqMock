@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { JbIcon } from './Icons.jsx';
 import { maskFade, modalPop } from '../utils/motionPresets.js';
@@ -18,7 +19,7 @@ export function Modal({ title, onClose, children, width = 480, icon = 'pencil', 
   const dialogRef = useRef(null);
   useFocusTrap(dialogRef, { onEscape: onClose });
 
-  return (
+  return createPortal(
     <motion.div className="modal-mask" onClick={onClose} {...maskFade}>
       <motion.div ref={dialogRef} tabIndex={-1} className="modal" style={{ width }} onClick={(e) => e.stopPropagation()} {...modalPop}>
         <div className="modal-header">
@@ -34,7 +35,8 @@ export function Modal({ title, onClose, children, width = 480, icon = 'pencil', 
         </div>
         <div className="modal-body">{children}</div>
       </motion.div>
-    </motion.div>
+    </motion.div>,
+    document.body
   );
 }
 

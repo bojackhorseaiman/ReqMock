@@ -11598,7 +11598,8 @@ body::after {
 .tools-panel .analysis-table .bad { color: var(--red); }
 .tools-panel .dim { color: var(--text-dim); }
 
-.editor-history-scope { display: flex; align-items: baseline; gap: 8px; padding: 2px 2px 8px; font-size: 12px; color: var(--text-dim); }
+.editor-history-scope { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 2px 2px 8px; font-size: 12px; color: var(--text-dim); }
+.editor-history-scope > .eh-scope-switch { margin-left: auto; }
 
 .editor-history-scope-hint { font-size: 11px; opacity: .7; }
 
@@ -12064,8 +12065,8 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
 .same-ep-act { flex-shrink: 0; padding: 2px 8px; font-size: 11px; }
 
 /* 历史页签：范围切换 */
-.eh-scope-switch { display: inline-flex; margin-left: 10px; border: 1px solid var(--border); border-radius: var(--radius-s); overflow: hidden; vertical-align: middle; }
-.eh-scope-switch button { padding: 1px 8px; font-size: 11px; background: transparent; color: var(--text-dim); border-radius: 0; }
+.eh-scope-switch { display: inline-flex; align-items: center; flex-shrink: 0; margin-left: 10px; border: 1px solid var(--border); border-radius: var(--radius-s); overflow: hidden; vertical-align: middle; white-space: nowrap; }
+.eh-scope-switch button { padding: 1px 8px; font-size: 11px; background: transparent; color: var(--text-dim); border-radius: 0; white-space: nowrap; flex-shrink: 0; }
 .eh-scope-switch button.on { background: var(--accent-bg, color-mix(in srgb, var(--accent) 15%, transparent)); color: var(--accent); }
 .empty-hint .eh-scope-switch { margin: 0 8px 0 0; }
 
@@ -19908,6 +19909,9 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
 /* ---- 顶部请求头卡 ---- */
 .request-head.req-hero {
   position: relative;
+  /* URL 变量解析预览等浮层挂在请求头卡内：请求头必须压在下方编辑器之上，
+     否则后绘制的玻璃编辑器会遮住跨卡片的预览内容。 */
+  z-index: 20;
   flex-shrink: 0;
   margin: 10px 14px 0;
   border: 1px solid var(--glass-line);

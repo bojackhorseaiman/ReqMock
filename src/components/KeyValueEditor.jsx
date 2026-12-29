@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import VarInput from './VarInput.jsx';
 import { JbIcon } from './Icons.jsx';
@@ -88,7 +89,12 @@ export default function KeyValueEditor({
     if (start === end) return; // 无选区不弹菜单
     e.preventDefault();
     const text = String(input.value).slice(start, end);
-    setEncMenu({ x: e.clientX, y: e.clientY, index, start, end, text, target: input });
+    setEncMenu({
+      // 菜单 portal 到 body 后使用视口坐标；贴边时向内收，避免溢出窗口
+      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 334)),
+      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 300)),
+      index, start, end, text, target: input
+    });
   };
 
   /** 右键菜单里的原生编辑动作：先恢复输入框选区，再交由系统命令完成删除/粘贴等 */
@@ -418,7 +424,7 @@ export default function KeyValueEditor({
           </div>
         </>
       )}
-      {encMenu && (
+      {encMenu && createPortal(
         <div
           className="kv-encode-menu selection-codec-menu"
           style={{ left: encMenu.x, top: encMenu.y }}
@@ -433,7 +439,8 @@ export default function KeyValueEditor({
           <div className="selection-codec-sep" />
           <button className="kv-encode-menu-item" role="menuitem" onClick={() => applyEnc(encodeURIComponent)}>URL Encode</button>
           <button className="kv-encode-menu-item" role="menuitem" onClick={() => applyEnc(decodeURIComponent)}>URL Decode</button>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

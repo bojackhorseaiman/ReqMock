@@ -187,6 +187,9 @@ function createWindow() {
   // 输入框右键编辑菜单：修复无应用菜单时输入框无法右键粘贴/复制的问题
   win.webContents.on('context-menu', (e, params) => {
     const f = params.editFlags || {};
+    // 只接管文本输入与文本选区：列表、卡片等非编辑区域右键不应弹出
+    // Undo / Redo / Cut / Copy / Paste 的原生编辑菜单（对应区域有自己的菜单）。
+    if (!params.isEditable && !(params.selectionText && params.selectionText.trim())) return;
     const tpl = [
       { role: 'undo', enabled: !!f.canUndo },
       { role: 'redo', enabled: !!f.canRedo },
