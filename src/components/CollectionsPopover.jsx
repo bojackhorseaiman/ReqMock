@@ -1316,15 +1316,141 @@ const PopBody = memo(function PopBody({ hRef, escRef, open, collections, pinnedI
   );
 });
 
-/** 左栏：置顶 / 最近 / 各集合顶层文件夹，选中块在条目间弹簧滑动 */
+/** 左栏：置顶 / 最近 / 集合树（集合 → 文件夹 → 嵌套文件夹），选中块在条目间弹簧滑动 */
 function NavPane({ collections, curNav, activeTop, pinnedCount, recentCount, searching, onPick, onMenu }) {
   const boxRef = useRef(null);
   const [ind, setInd] = useState(null);
+  const [collapsed, setCollapsed] = useState(() => new Set());
+
+  // 子节点 → 父节点；用于切换位置时自动展开目标所在路径
+  const parentMap = useMemo(() => {
+    const map = new Map();
+    const walk = (folder, parentId) => {
+      map.set(folder.id, parentId);
+      (folder.folders || []).forEach((sub) => walk(sub, folder.id));
+    };
+    (collections || []).forEach((c) => (c.folders || []).forEach((f) => walk(f, c.id)));
+    return map;
+  }, [collections]);
+
+  // 选中文件夹 / 当前请求所在目录始终展开；用户手动收起后保持收起，直到切换位置
+  useEffect(() => {
+    if (!curNav && !activeTop) return;
+    setCollapsed((prev) => {
+      if (!prev.size) return prev;
+      let changed = false;
+      const next = new Set(prev);
+      const expandChain = (id) => {
+        let cur = id;
+        while (cur) {
+          if (next.delete(cur)) changed = true;
+          cur = parentMap.get(cur) || null;
+        }
+      };
+      if (curNav && curNav !== 'pin' && curNav !== 'recent') expandChain(curNav);
+      if (activeTop) expandChain(activeTop);
+      return changed ? next : prev;
+    });
+    // 仅在位置变化时处理；parentMap 变化（编辑 / 移动后）不应强制重新展开用户收起的目录
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [curNav, activeTop]);
+
   useLayoutEffect(() => {
     const box = boxRef.current;
     const el = box && !searching ? box.querySelector('.cpop-ni.on') : null;
-    setInd(el ? { top: el.offsetTop, height: el.offsetHeight } : null);
-  }, [curNav, searching, collections, pinnedCount, recentCount]);
+    if (!box || !el) { setInd(null); return; }
+    const br = box.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    // 指示块相对滚动内容定位（含 scrollTop），嵌套目录展开 / 收起后仍能准确跟随
+    setInd({ top: r.top - br.top + box.scrollTop, height: r.height });
+  }, [curNav, searching, collections, pinnedCount, recentCount, collapsed]);
+
+  const toggleNode = (id) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  // 文件夹树行：层级缩进 + 树形引导线 + 展开箭头；根目录与叶子节点保留占位箭头以对齐图标
+  const treeRow = ({ id, label, count, depth = 0, tone = 'blue', hasChildren = false, dim = false, menuKind = null, name = '', title = '' }) => {
+    const isCollapsed = collapsed.has(id);
+    const guides = [];
+    for (let i = 0; i <= depth; i++) {
+      guides.push(<span key={i} className="cpop-tree-guide" style={{ left: 9 + i * 20 }} aria-hidden="true" />);
+    }
+    return (
+      <div
+        key={id}
+        className={`cpop-ni cpop-tree-row${!searching && curNav === id ? ' on' : ''}${dim ? ' dim' : ''}`}
+        style={{ paddingLeft: 22 + depth * 20 }}
+        onContextMenu={menuKind ? (e) => onMenu(e, menuKind, id, name || label) : undefined}
+      >
+        {guides}
+        {hasChildren ? (
+          <button
+            type="button"
+            className="cpop-twist cpop-ni-twist"
+            onClick={(e) => { e.stopPropagation(); toggleNode(id); }}
+            aria-expanded={!isCollapsed}
+            aria-label={`${isCollapsed ? '展开' : '收起'} ${label}`}
+            title={isCollapsed ? '展开子文件夹' : '收起子文件夹'}
+          >
+            <JbIcon name={isCollapsed ? 'chevron-right' : 'chevron-down'} size={11} />
+          </button>
+        ) : (
+          <span className="cpop-twist is-leaf" aria-hidden="true" />
+        )}
+        <button
+          type="button"
+          className="cpop-ni-main"
+          onClick={() => onPick(id)}
+          title={title || label}
+          aria-current={!searching && curNav === id ? 'page' : undefined}
+        >
+          <span className={`cpop-ni-ic palette-tint-${tone}`} aria-hidden="true">
+            <JbIcon name="folder" size={12} />
+          </span>
+          <span className="cpop-ni-nm">{label}</span>
+          {activeTop === id && <span className="cpop-ni-cur" title="当前请求在这里" />}
+          <span className="cpop-ni-c">{count}</span>
+        </button>
+        {menuKind && (
+          <button
+            type="button"
+            className="cpop-ni-more"
+            title="更多操作"
+            aria-label={`${label} 更多操作`}
+            onClick={(e) => { e.stopPropagation(); onMenu(e, menuKind, id, name || label); }}
+          >
+            <JbIcon name="more-options" size={13} />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderFolder = (folder, depth, toneIdx) => {
+    const children = folder.folders || [];
+    return (
+      <React.Fragment key={folder.id}>
+        {treeRow({
+          id: folder.id,
+          label: folder.name,
+          count: countRequests(folder),
+          depth,
+          tone: NAV_TONES[toneIdx % NAV_TONES.length],
+          hasChildren: children.length > 0,
+          menuKind: 'folder',
+          name: folder.name,
+          title: folder.doc || folder.name
+        })}
+        {children.length > 0 && !collapsed.has(folder.id) &&
+          children.map((sub, i) => renderFolder(sub, depth + 1, toneIdx + 1 + i))}
+      </React.Fragment>
+    );
+  };
 
   const item = (id, label, count, opts = {}) => (
     <div
@@ -1359,23 +1485,58 @@ function NavPane({ collections, curNav, activeTop, pinnedCount, recentCount, sea
           <div className="cpop-nav-label">集合与文件夹</div>
         </>
       )}
-      {(collections || []).map((c, ci) => (
-        <React.Fragment key={c.id}>
-          <div className="cpop-ng" onContextMenu={(e) => onMenu(e, 'collection', c.id, c.name)} title={c.doc || c.name}>
-            <span className={`cpop-ng-ic palette-tint-${NAV_TONES[ci % NAV_TONES.length]}`} aria-hidden="true">
-              <JbIcon name="archive" size={11} />
-            </span>
-            <span className="cpop-ng-nm">{c.name}</span>
-            <span className="cpop-ng-c">{countRequests(c)}</span>
-            <span className="cpop-ni-more" title="集合操作" onClick={(e) => onMenu(e, 'collection', c.id, c.name)}><JbIcon name="more-options" size={13} /></span>
-          </div>
-          {((c.requests || []).length > 0 || (c.folders || []).length === 0) && item(c.id, '根目录', (c.requests || []).length, { dim: true, title: '集合根目录下的请求', icon: 'folder', tone: 'gray' })}
-          {(c.folders || []).map((f, fi) => item(f.id, f.name, countRequests(f), {
-            menuKind: 'folder', name: f.name, title: f.name,
-            icon: 'folder', tone: NAV_TONES[fi % NAV_TONES.length]
-          }))}
-        </React.Fragment>
-      ))}
+      {(collections || []).map((c, ci) => {
+        const rootCount = (c.requests || []).length;
+        const folders = c.folders || [];
+        const hasChildren = rootCount > 0 || folders.length > 0;
+        const isCollapsed = collapsed.has(c.id);
+        const showRoot = rootCount > 0 || folders.length === 0;
+        return (
+          <React.Fragment key={c.id}>
+            <div className="cpop-ng" onContextMenu={(e) => onMenu(e, 'collection', c.id, c.name)} title={c.doc || c.name}>
+              <button
+                type="button"
+                className="cpop-ng-main"
+                onClick={() => { if (hasChildren) toggleNode(c.id); }}
+                disabled={!hasChildren}
+                aria-expanded={hasChildren ? !isCollapsed : undefined}
+                title={hasChildren ? `${isCollapsed ? '展开' : '收起'} ${c.name}` : c.name}
+              >
+                {hasChildren ? (
+                  <span className="cpop-twist cpop-ng-twist" aria-hidden="true">
+                    <JbIcon name={isCollapsed ? 'chevron-right' : 'chevron-down'} size={11} />
+                  </span>
+                ) : (
+                  <span className="cpop-twist cpop-ng-twist is-leaf" aria-hidden="true" />
+                )}
+                <span className={`cpop-ng-ic palette-tint-${NAV_TONES[ci % NAV_TONES.length]}`} aria-hidden="true">
+                  <JbIcon name="archive" size={11} />
+                </span>
+                <span className="cpop-ng-nm">{c.name}</span>
+                <span className="cpop-ng-c">{countRequests(c)}</span>
+              </button>
+              <button
+                type="button"
+                className="cpop-ni-more"
+                title="集合操作"
+                aria-label={`${c.name} 集合操作`}
+                onClick={(e) => onMenu(e, 'collection', c.id, c.name)}
+              >
+                <JbIcon name="more-options" size={13} />
+              </button>
+            </div>
+            {hasChildren && !isCollapsed && (
+              <div className="cpop-tree" role="group" aria-label={c.name}>
+                {showRoot && treeRow({
+                  id: c.id, label: '根目录', count: rootCount, depth: 0, tone: 'gray', dim: true,
+                  title: '集合根目录下的请求'
+                })}
+                {folders.map((f, fi) => renderFolder(f, 0, fi))}
+              </div>
+            )}
+          </React.Fragment>
+        );
+      })}
     </div>
   );
 }

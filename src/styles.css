@@ -23652,3 +23652,162 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
   .cpop-tile:hover { transform: none; }
   .cpop-dot.pulse { animation: none !important; }
 }
+
+/* ====================================================================
+   API 集合浮层左栏：集合 → 文件夹树
+   集合作为组头（展开箭头 + archive 图标 + 粗体名称），根目录与各层
+   文件夹缩进排列，并用细引导线标示父子关系；嵌套文件夹可逐层展开。
+   ==================================================================== */
+.cpop-nav { width: 252px; }
+.cpop-ng {
+  position: relative;
+  z-index: 1;
+  gap: 0;
+  margin: 8px 2px 0;
+  padding: 3px 4px 3px 2px;
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 12px;
+}
+.cpop-nav-label + .cpop-ng { margin-top: 1px; }
+.cpop-ng + .cpop-ng,
+.cpop-tree + .cpop-ng { margin-top: 9px; }
+.cpop-ng-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cpop-ng-main:disabled { opacity: 1; cursor: default; }
+.cpop-ng .cpop-ng-ic { flex: none; width: 22px; height: 22px; border-radius: 7px; }
+.cpop-twist {
+  flex: none;
+  width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  opacity: 0.82;
+}
+.cpop-twist.is-leaf { visibility: hidden; }
+.cpop-ng-twist { height: 30px; }
+.cpop-ng-nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--text) 92%, var(--text-dim));
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.cpop-ng:hover .cpop-ng-nm { color: var(--text); }
+.cpop-ng-c {
+  flex: none;
+  min-width: 0;
+  padding: 0 2px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: 600 10.5px var(--font-mono);
+}
+.cpop-ng .cpop-ni-more { flex: none; }
+.cpop-tree {
+  display: flex;
+  flex-direction: column;
+  padding: 1px 0 3px;
+}
+.cpop-ni.cpop-tree-row {
+  height: 32px;
+  gap: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  padding-right: 4px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.cpop-twist.cpop-ni-twist {
+  height: 100%;
+  padding: 0;
+  margin: 0 3px 0 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.cpop-twist.cpop-ni-twist:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.cpop-ni-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cpop-ni-main:focus-visible,
+.cpop-ng-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.cpop-ni.cpop-tree-row .cpop-ni-ic { width: 20px; height: 20px; border-radius: 6px; }
+.cpop-ni.cpop-tree-row .cpop-ni-nm { font-size: 12.5px; }
+.cpop-ni.cpop-tree-row .cpop-ni-c {
+  min-width: 24px;
+  padding: 1px 6px;
+  font-size: 10px;
+}
+.cpop-ni.cpop-tree-row .cpop-ni-more { right: 2px; }
+.cpop-tree-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+.cpop-ni.cpop-tree-row > .cpop-twist,
+.cpop-ni.cpop-tree-row > .cpop-ni-main {
+  position: relative;
+  z-index: 1;
+}
+.cpop-ni.cpop-tree-row > .cpop-ni-more { z-index: 2; }
+.cpop-tree .cpop-ni:hover { background: color-mix(in srgb, var(--text) 5.5%, transparent); }
+.cpop-tree .cpop-ni.on:hover { background: transparent; }
+.cpop .cpop-ng-main:active,
+.cpop .cpop-ni-main:active,
+.cpop .cpop-twist:active { transform: none; }
+
+@media (max-width: 1120px) {
+  .cpop-nav { width: 212px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cpop-twist,
+  .cpop-ni-main,
+  .cpop-ng-main { transition: none !important; }
+}
