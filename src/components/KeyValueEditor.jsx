@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import VarInput from './VarInput.jsx';
 import { JbIcon } from './Icons.jsx';
 import SelectionCodecMenu from './SelectionCodecMenu.jsx';
+import { execNativeEdit } from '../utils/nativeEdit.js';
 
 /**
  * 通用键值对编辑器（Params / Headers / Form 共用）
@@ -87,7 +88,21 @@ export default function KeyValueEditor({
     if (start === end) return; // 无选区不弹菜单
     e.preventDefault();
     const text = String(input.value).slice(start, end);
-    setEncMenu({ x: e.clientX, y: e.clientY, index, start, end, text });
+    setEncMenu({ x: e.clientX, y: e.clientY, index, start, end, text, target: input });
+  };
+
+  /** 右键菜单里的原生编辑动作：先恢复输入框选区，再交由系统命令完成删除/粘贴等 */
+  const runNativeEdit = (command) => {
+    if (!encMenu) return;
+    const target = encMenu.target;
+    if (target && target.isConnected) {
+      target.focus({ preventScroll: true });
+      if (typeof target.setSelectionRange === 'function') {
+        target.setSelectionRange(encMenu.start, encMenu.end);
+      }
+    }
+    execNativeEdit(command);
+    setEncMenu(null);
   };
 
   const applyEnc = (fn) => {
@@ -405,13 +420,19 @@ export default function KeyValueEditor({
       )}
       {encMenu && (
         <div
-          className="kv-encode-menu"
+          className="kv-encode-menu selection-codec-menu"
           style={{ left: encMenu.x, top: encMenu.y }}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <div className="kv-encode-menu-title">选中: {encMenu.text.length > 30 ? encMenu.text.slice(0, 30) + '…' : encMenu.text}</div>
-          <button className="kv-encode-menu-item" onClick={() => applyEnc(encodeURIComponent)}>URL Encode</button>
-          <button className="kv-encode-menu-item" onClick={() => applyEnc(decodeURIComponent)}>URL Decode</button>
+          <button className="kv-encode-menu-item" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => runNativeEdit('cut')}><span>剪切</span><span className="selection-codec-kbd">Ctrl+X</span></button>
+          <button className="kv-encode-menu-item" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => runNativeEdit('copy')}><span>复制</span><span className="selection-codec-kbd">Ctrl+C</span></button>
+          <button className="kv-encode-menu-item" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => runNativeEdit('paste')}><span>粘贴</span><span className="selection-codec-kbd">Ctrl+V</span></button>
+          <button className="kv-encode-menu-item" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => runNativeEdit('delete')}><span>删除</span><span className="selection-codec-kbd">Delete</span></button>
+          <button className="kv-encode-menu-item" role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => runNativeEdit('selectAll')}><span>全选</span><span className="selection-codec-kbd">Ctrl+A</span></button>
+          <div className="selection-codec-sep" />
+          <button className="kv-encode-menu-item" role="menuitem" onClick={() => applyEnc(encodeURIComponent)}>URL Encode</button>
+          <button className="kv-encode-menu-item" role="menuitem" onClick={() => applyEnc(decodeURIComponent)}>URL Decode</button>
         </div>
       )}
     </div>

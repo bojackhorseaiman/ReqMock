@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { resolveVars, findUnresolvedVars, normalizeResolvedUrl } from '../utils/envUtil.js';
 import SelectionCodecMenu from './SelectionCodecMenu.jsx';
+import { execNativeEdit } from '../utils/nativeEdit.js';
 
 /**
  * 支持 {{变量}} 自动补全的输入框：
@@ -72,11 +73,15 @@ export default function VarInput({ value, onChange, varNames = [], varMap = null
 
   const hlOn = highlight && !!String(value ?? '');
 
-  const openSelectionMenu = (e) => {
+  const openSelectionMenu = (e, editable = false) => {
     const el = e.currentTarget;
     let text = '';
+    let start = null;
+    let end = null;
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && typeof el.selectionStart === 'number') {
       text = String(el.value || '').slice(el.selectionStart, el.selectionEnd);
+      start = el.selectionStart;
+      end = el.selectionEnd;
     } else {
       const selection = window.getSelection && window.getSelection();
       text = selection ? selection.toString() : '';
@@ -84,11 +89,19 @@ export default function VarInput({ value, onChange, varNames = [], varMap = null
     if (!text.trim()) return;
     e.preventDefault();
     e.stopPropagation();
-    setSelMenu({ x: e.clientX, y: e.clientY, text });
+    setSelMenu({
+      x: e.clientX,
+      y: e.clientY,
+      text,
+      editable: editable && !!el && el.tagName === 'INPUT',
+      target: el,
+      start,
+      end
+    });
   };
   const handleInputContextMenu = (e) => {
     if (rest.onContextMenu) { rest.onContextMenu(e); return; }
-    openSelectionMenu(e);
+    openSelectionMenu(e, true);
   };
 
   // 当前环境解析预览：聚焦或悬停 + 含 {{变量}} 引用 + 未弹补全时显示
@@ -145,7 +158,7 @@ export default function VarInput({ value, onChange, varNames = [], varMap = null
         </div>
       )}
       {previewOn && (
-        <div className="var-preview" onContextMenu={openSelectionMenu}>
+        <div className="var-preview" onContextMenu={(e) => openSelectionMenu(e, false)}>
           {varRefs.length > 0 && (
             <span className="var-preview-map">
               {varRefs.map((n) => (
@@ -165,7 +178,11 @@ export default function VarInput({ value, onChange, varNames = [], varMap = null
           )}
         </div>
       )}
-      <SelectionCodecMenu selection={selMenu} onClose={() => setSelMenu(null)} />
+      <SelectionCodecMenu
+        selection={selMenu}
+        onClose={() => setSelMenu(null)}
+        onEdit={selMenu && selMenu.editable ? execNativeEdit : undefined}
+      />
     </span>
   );
 }

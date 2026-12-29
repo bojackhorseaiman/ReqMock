@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { transformUrlSelection } from '../utils/toolboxUtil.js';
 
 /**
- * 只读预览选区菜单：对选中的 URL 文本执行 URL Decode / URL Encode，
- * 展示转换结果并支持复制；不修改原始输入或环境变量。
+ * 选区菜单：
+ * - 可编辑输入框（传入 onEdit）：提供剪切 / 复制 / 粘贴 / 删除 / 全选等原生编辑动作，
+ *   以及只读的 URL Decode / URL Encode 预览；
+ * - 只读预览区（不传 onEdit）：仅提供 URL 编解码与复制选区。
  */
-export default function SelectionCodecMenu({ selection, onClose }) {
+export default function SelectionCodecMenu({ selection, onClose, onEdit }) {
   const [result, setResult] = useState(null);
   const [copied, setCopied] = useState(false);
   const boxRef = useRef(null);
@@ -59,10 +61,38 @@ export default function SelectionCodecMenu({ selection, onClose }) {
     } catch (e) { /* 剪贴板不可用时仍可手动选择结果文本 */ }
   };
 
+  /**
+   * 可编辑输入框：先恢复输入框焦点与选区，再执行原生编辑命令。
+   * 自定义菜单会替代系统右键菜单，若只保留编解码会让用户找不到剪切 / 粘贴 / 删除。
+   */
+  const runEdit = (command) => {
+    const target = selection && selection.target;
+    if (target && target.isConnected) {
+      target.focus({ preventScroll: true });
+      if (typeof selection.start === 'number' && typeof target.setSelectionRange === 'function') {
+        target.setSelectionRange(selection.start, selection.end);
+      }
+    }
+    if (onEdit) onEdit(command);
+    if (onClose) onClose();
+  };
+
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const left = Math.max(8, Math.min(selection.x, vw - 330));
-  const top = Math.max(8, Math.min(selection.y, vh - 300));
+  const top = Math.max(8, Math.min(selection.y, vh - (onEdit ? 380 : 300)));
+  const editItem = (command, label, shortcut) => (
+    <button
+      type="button"
+      role="menuitem"
+      className="kv-encode-menu-item"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => runEdit(command)}
+    >
+      <span>{label}</span>
+      <span className="selection-codec-kbd">{shortcut}</span>
+    </button>
+  );
 
   return createPortal(
     <div
@@ -77,13 +107,29 @@ export default function SelectionCodecMenu({ selection, onClose }) {
       {!result ? (
         <>
           <div className="kv-encode-menu-title">已选 {selection.text.length} 个字符</div>
-          <div className="selection-codec-scope">仅处理 API 路径与参数，协议和域名保持原样</div>
-          <button type="button" className="kv-encode-menu-item" onClick={() => run('decode')}>URL Decode</button>
-          <button type="button" className="kv-encode-menu-item" onClick={() => run('encode')}>URL Encode</button>
-          <div className="selection-codec-sep" />
-          <button type="button" className="kv-encode-menu-item" onClick={() => copy(selection.text)}>
-            {copied ? '已复制选区' : '复制选区'}
-          </button>
+          {onEdit && (
+            <>
+              {editItem('cut', '剪切', 'Ctrl+X')}
+              {editItem('copy', '复制', 'Ctrl+C')}
+              {editItem('paste', '粘贴', 'Ctrl+V')}
+              {editItem('delete', '删除', 'Delete')}
+              {editItem('selectAll', '全选', 'Ctrl+A')}
+              <div className="selection-codec-sep" />
+            </>
+          )}
+          <div className="selection-codec-scope">
+            {onEdit ? 'URL 编解码 · 仅处理 API 路径与参数' : '仅处理 API 路径与参数，协议和域名保持原样'}
+          </div>
+          <button type="button" role="menuitem" className="kv-encode-menu-item" onClick={() => run('decode')}>URL Decode</button>
+          <button type="button" role="menuitem" className="kv-encode-menu-item" onClick={() => run('encode')}>URL Encode</button>
+          {!onEdit && (
+            <>
+              <div className="selection-codec-sep" />
+              <button type="button" role="menuitem" className="kv-encode-menu-item" onClick={() => copy(selection.text)}>
+                {copied ? '已复制选区' : '复制选区'}
+              </button>
+            </>
+          )}
         </>
       ) : (
         <>
