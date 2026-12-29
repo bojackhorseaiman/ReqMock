@@ -562,7 +562,7 @@ export function HeaderPresetsModal({ presets, onChangePresets, onClose }) {
             >
               <span className="hp-item-name">
                 <span className="hp-drag-handle" title="拖拽排序" draggable onDragStart={() => setDragIdx(idx)} onDragEnd={handleDragEnd}>⠿</span>
-                {p.name}{p.builtIn && <span className="hp-builtin-tag">内置</span>}
+                <span className="hp-item-name-text">{p.name}</span>{p.builtIn && <span className="hp-builtin-tag">内置</span>}
               </span>
               <span className="hp-item-count">{p.rows.length} 项</span>
               <span className="item-delete" title="删除该预设" onClick={(e) => { e.stopPropagation(); handleDelete(p.id); }}>×</span>
@@ -662,7 +662,7 @@ export function ParamPresetsModal({ presets, onChangePresets, onClose }) {
             >
               <span className="hp-item-name">
                 <span className="hp-drag-handle" title="拖拽排序" draggable onDragStart={() => setDragIdx(idx)} onDragEnd={handleDragEnd}>⠿</span>
-                {p.name}{p.builtIn && <span className="hp-builtin-tag">内置</span>}
+                <span className="hp-item-name-text">{p.name}</span>{p.builtIn && <span className="hp-builtin-tag">内置</span>}
               </span>
               <span className="hp-item-count">{p.rows.length} 项</span>
               <span className="item-delete" title="删除该预设" onClick={(e) => { e.stopPropagation(); handleDelete(p.id); }}>×</span>

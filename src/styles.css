@@ -10772,6 +10772,8 @@ body::after {
 
 
 
+  flex-shrink: 0;
+
 }
 
 
@@ -10788,7 +10790,7 @@ body::after {
 
 
 
-  width: 190px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px;
+  flex: 0 0 42%; min-width: 150px; display: flex; flex-direction: column; gap: 4px;
 
 
 
@@ -10824,7 +10826,9 @@ body::after {
 
 
 
-.hp-item-name { display: inline-flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-item-name { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow: hidden; }
+
+.hp-item-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 
 
@@ -10897,6 +10901,13 @@ body::after {
 
 
 .hp-edit .modal-textarea { flex: 1; min-height: 200px; resize: vertical; }
+
+/* 窄屏：预设管理弹窗左右两栏改为上下堆叠，避免挤压 */
+@media (max-width: 640px) {
+  .hp-layout { flex-direction: column; min-height: 0; }
+  .hp-list { width: auto; max-height: 160px; }
+  .hp-edit { min-height: 240px; }
+}
 
 
 
@@ -12817,6 +12828,7 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
   backdrop-filter: blur(3px);
 }
 .modal {
+  max-width: calc(100vw - 32px);
   max-height: 84vh;
   border-radius: 22px;
   border: 1px solid color-mix(in srgb, var(--text) 13%, transparent);
