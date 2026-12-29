@@ -6,6 +6,7 @@ import '@fontsource/jetbrains-mono/700.css';
 import App from './App.jsx';
 import './styles.css';
 import './theme-light-glass.css';
+import './theme-dark-glass.css';
 
 // 浏览器模式 stub：window.api 由 Electron preload 注入，纯浏览器中不存在
 if (!window.api) {

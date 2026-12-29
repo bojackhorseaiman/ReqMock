@@ -2,6 +2,7 @@
    Light theme — warm daylight glass
    仅在浅色主题生效：暖白底、磨砂玻璃卡片、胶囊页签与控件。
    深色主题保持原有外观；所有规则以 :root[data-theme='light'] 开头。
+   结构规则与 theme-dark-glass.css 成对维护（仅配色不同）；改布局时请同步两份。
    ============================================================================ */
 
 :root[data-theme='light'] {
