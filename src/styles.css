@@ -19962,8 +19962,9 @@ mark.jv-hl { background: color-mix(in srgb, var(--orange) 45%, transparent); col
   min-width: 0;
   max-width: min(68vw, 760px);
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
 }
 .request-head .req-hero-ident .req-title {
   max-width: 100%;

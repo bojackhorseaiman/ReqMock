@@ -455,7 +455,7 @@
   display: none !important;
 }
 :root[data-theme='light'] .req-hero-ident {
-  gap: 3px;
+  gap: 10px;
   max-width: min(68vw, 760px);
 }
 :root[data-theme='light'] .request-head .req-hero-ident .req-title {
